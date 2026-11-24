@@ -380,6 +380,53 @@ describe("CS2Adapter GSI parsing", () => {
     expect(seen.map((e) => e.type)).toEqual(["MATCH_POINT", "GAME_START"]);
   });
 
+  // --- Final round: only GAME_END should play, not ROUND_WIN / ROUND_LOSS ----
+
+  it("still emits ROUND_WIN for a non-final round", () => {
+    const adapter = new CS2Adapter();
+    adapter.handlePayload(payload({ phase: "live", round: 1 }, { team: "CT" }, { phase: "live", round: 1, team_ct: { score: 0 }, team_t: { score: 0 } }));
+    const events = adapter.handlePayload(
+      payload({ phase: "over", win_team: "CT", round: 2 }, { team: "CT" }, { phase: "live", round: 2, team_ct: { score: 1 }, team_t: { score: 0 } }),
+    );
+    expect(events.map((e) => e.type)).toContain("ROUND_WIN");
+  });
+
+  it("suppresses ROUND_WIN on the match-winning round", () => {
+    const adapter = new CS2Adapter();
+    adapter.handlePayload(payload({ phase: "live", round: 12 }, { team: "CT" }, { phase: "live", round: 12, team_ct: { score: 12 }, team_t: { score: 10 } }));
+    const finalRound = adapter.handlePayload(
+      payload({ phase: "over", win_team: "CT", round: 13 }, { team: "CT" }, { phase: "live", round: 13, team_ct: { score: 13 }, team_t: { score: 10 } }),
+    );
+    expect(finalRound.map((e) => e.type)).not.toContain("ROUND_WIN");
+
+    const gameOver = adapter.handlePayload(
+      payload({ phase: "over", win_team: "CT", round: 13 }, { team: "CT" }, { phase: "gameover", round: 13, team_ct: { score: 13 }, team_t: { score: 10 } }),
+    );
+    const types = gameOver.map((e) => e.type);
+    expect(types).toContain("GAME_END");
+    expect(types).not.toContain("ROUND_WIN");
+  });
+
+  it("suppresses ROUND_LOSS when the opponent wins the final round", () => {
+    const adapter = new CS2Adapter();
+    adapter.handlePayload(payload({ phase: "live", round: 12 }, { team: "CT" }, { phase: "live", round: 12, team_ct: { score: 11 }, team_t: { score: 12 } }));
+    const finalRound = adapter.handlePayload(
+      payload({ phase: "over", win_team: "T", round: 13 }, { team: "CT" }, { phase: "live", round: 13, team_ct: { score: 11 }, team_t: { score: 13 } }),
+    );
+    expect(finalRound.map((e) => e.type)).not.toContain("ROUND_LOSS");
+  });
+
+  it("suppresses the round result when gameover arrives in the same payload", () => {
+    const adapter = new CS2Adapter();
+    adapter.handlePayload(payload({ phase: "live", round: 1 }, { team: "CT" }, { phase: "live", round: 1 }));
+    const events = adapter.handlePayload(
+      payload({ phase: "over", win_team: "CT", round: 2 }, { team: "CT" }, { phase: "gameover", round: 2, team_ct: { score: 13 }, team_t: { score: 4 } }),
+    );
+    const types = events.map((e) => e.type);
+    expect(types).toContain("GAME_END");
+    expect(types).not.toContain("ROUND_WIN");
+  });
+
   // --- CLUTCH (§3/§30) from the opt-in allplayers_state optic -----------------
 
   const lastManPayload: any = (phase: string, round = 1) => ({

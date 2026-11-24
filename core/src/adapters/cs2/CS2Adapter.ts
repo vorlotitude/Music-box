@@ -270,7 +270,19 @@ export class CS2Adapter extends BaseGameAdapter {
       if (ourTeam && ourTeam !== "" && ourTeam !== "Spectator") {
         const won = winTeam === ourTeam;
         this.applyOutcome(won);
-        events.push(this.make(won ? "ROUND_WIN" : "ROUND_LOSS"));
+        // The last round of a match must only play the GAME_END sound. Suppress
+        // ROUND_WIN / ROUND_LOSS when the winner has reached the match-winning
+        // score or GSI already flipped map.phase to gameover.
+        const winnerScore =
+          winTeam === "CT"
+            ? payload.map?.team_ct?.score ?? payload.map?.team_ct?.map_score
+            : winTeam === "T"
+              ? payload.map?.team_t?.score ?? payload.map?.team_t?.map_score
+              : undefined;
+        const matchOver =
+          p.mapPhase === "gameover" ||
+          (typeof winnerScore === "number" && winnerScore >= (this.opts.roundsToWin ?? 13));
+        if (!matchOver) events.push(this.make(won ? "ROUND_WIN" : "ROUND_LOSS"));
       }
       p.winTeam = winTeam;
       p.roundLocked = true;

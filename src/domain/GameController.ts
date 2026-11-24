@@ -56,6 +56,12 @@ export interface GameControllerOptions {
 
 let seq = 0;
 
+/**
+ * 游戏内播放音乐盒音效时的音量系数：在设定音量基础上降低 30%。
+ * 规则触发与试听共用该系数，保证试听与实际游戏中听到的音量一致。
+ */
+export const IN_GAME_MUSIC_SCALE = 0.7;
+
 export class GameController {
   readonly adapter = new CS2Adapter();
   /** League adapter — second concrete game proving the additive cross-game design (§3/§24). */
@@ -229,15 +235,17 @@ export class GameController {
     this.log("audio", `Manual play: ${resolved.title}`);
     this.playingUrl = resolved.mediaUrl;
     this.opts.onPlaying({ url: resolved.mediaUrl, title: resolved.title });
+    // 试听同样按游戏内音量系数降低 30%，听到的就是游戏里的实际音量。
+    const playVolume = asset.volume * IN_GAME_MUSIC_SCALE;
     void this.audio.play([
       {
         action: { type: "PLAY_AUDIO", assetId: resolved.mediaUrl, volume: asset.volume },
         priority: 100,
-        volumeOverride: asset.volume,
+        volumeOverride: playVolume,
         route: this.routeForSinks(this.renderSinks),
       },
     ]);
-    this.markPlayed(assetId, undefined, asset.volume);
+    this.markPlayed(assetId, undefined, playVolume);
   }
 
   async reloadRules(): Promise<void> {
@@ -333,22 +341,24 @@ export class GameController {
       this.log("audio", "Routing to speaker + virtual mic (CABLE)");
     }
 
+    // 游戏内音量在设定值基础上再降低 30%，试听与规则触发保持一致。
+    const playVolume = (action.volume ?? 1) * IN_GAME_MUSIC_SCALE;
     const op: PlayRequest =
       action.type === "PLAY_SEQUENTIAL"
         ? {
             action: { type: "PLAY_SEQUENTIAL", assetIds: urls.map((u) => u.mediaUrl), fadeMs: 200 },
             priority: rule.priority,
-            volumeOverride: action.volume,
+            volumeOverride: playVolume,
             route,
           }
         : {
             action: { type: "PLAY_AUDIO", assetId: target.mediaUrl, volume: action.volume },
             priority: rule.priority,
-            volumeOverride: action.volume,
+            volumeOverride: playVolume,
             route,
           };
     void this.audio.play([op]);
-    for (const id of playedIds) this.markPlayed(id, rule, action.volume ?? 1);
+    for (const id of playedIds) this.markPlayed(id, rule, playVolume);
   }
 
   /** Record a recent-play entry and bump the asset's play stats (§14/§23). */

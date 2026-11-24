@@ -4,6 +4,7 @@ import { FolderPlus, Plus, Search, Trash2, Play, Star, Pencil, X, Music, Film } 
 import { useApp } from "../state/useApp";
 import { bridge } from "../bridge";
 import { controllerRef } from "../state/AppProvider";
+import { IN_GAME_MUSIC_SCALE } from "../domain/GameController";
 import { PageHeader, Title, Subtitle, Card, Button, Row, Muted } from "../components/ui";
 import { LicenseBadge } from "../components/LicenseBadge";
 import { useT } from "../i18n";
@@ -344,7 +345,7 @@ export function LibraryPage() {
   async function quickPlay(id: string) {
     const ra = controllerRef.current?.resolveAsset(id);
     if (!ra) return;
-    await controllerRef.current?.audio.play([{ action: { type: "PLAY_AUDIO", assetId: ra.mediaUrl }, priority: 50, route: "SELF_ONLY" }]);
+    await controllerRef.current?.audio.play([{ action: { type: "PLAY_AUDIO", assetId: ra.mediaUrl }, priority: 50, volumeOverride: IN_GAME_MUSIC_SCALE, route: "SELF_ONLY" }]);
   }
 }
 
