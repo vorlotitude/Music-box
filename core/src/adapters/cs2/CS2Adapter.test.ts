@@ -22,6 +22,31 @@ describe("CS2Adapter GSI parsing", () => {
     expect(events.map((e) => e.type)).toContain("ROUND_LOSS");
   });
 
+  it("emits a separate five-kill event on exactly the fifth kill of a round", () => {
+    const adapter = new CS2Adapter();
+    adapter.handlePayload(payload({ phase: "live" }, { state: { health: 100, round_kills: 0 } }));
+    let result: ReturnType<typeof adapter.handlePayload> = [];
+    for (let kills = 1; kills <= 5; kills++) result = adapter.handlePayload(payload({ phase: "live" }, { state: { health: 100, round_kills: kills } }));
+    expect(result.map((e) => e.type)).toContain("FIVE_KILL");
+  });
+
+  it("emits freezetime and side-change events", () => {
+    const adapter = new CS2Adapter();
+    const start = adapter.handlePayload(payload({ phase: "freezetime" }, {}, { team_ct_side: "ct" }));
+    expect(start.map((e) => e.type)).toContain("FREEZETIME_START");
+    const half = adapter.handlePayload(payload({ phase: "live" }, {}, { team_ct_side: "t" }));
+    expect(half.map((e) => e.type)).toContain("HALFTIME");
+  });
+
+  it("does not emit a second GAME_START after the halftime side swap", () => {
+    const adapter = new CS2Adapter();
+    adapter.handlePayload(payload({}, { team: "CT" }, { phase: "live", round: 1 }));
+    const half = adapter.handlePayload(payload({}, { team: "T" }, { phase: "intermission", round: 12 }));
+    expect(half.map((e) => e.type)).toContain("HALFTIME");
+    const secondHalf = adapter.handlePayload(payload({}, { team: "T" }, { phase: "live", round: 13 }));
+    expect(secondHalf.map((e) => e.type)).not.toContain("GAME_START");
+  });
+
   it("detects kills via rising round_kills", () => {
     const adapter = new CS2Adapter();
     adapter.handlePayload(payload({}, { state: { health: 100, round_kills: 0 } }));
@@ -207,6 +232,45 @@ describe("CS2Adapter GSI parsing", () => {
     adapter.handlePayload(payload({}, { weapons: { "4": { name: "weapon_hegrenade", ammo_reserve: 1 } } }));
     const events = adapter.handlePayload(payload({}, { weapons: { "4": { name: "weapon_hegrenade", ammo_reserve: 0 } } }));
     expect(events.map((e) => e.type)).toContain("GRENADE_THROW");
+  });
+
+  it("does not fire a throw when dropping a weapon shifts inventory slots", () => {
+    const adapter = new CS2Adapter();
+    adapter.handlePayload(
+      payload(
+        {},
+        {
+          weapons: {
+            weapon_0: { name: "weapon_ak47", ammo_reserve: 90 },
+            weapon_2: { name: "weapon_flashbang", ammo_reserve: 1 },
+          },
+        },
+      ),
+    );
+    const events = adapter.handlePayload(
+      payload(
+        {},
+        {
+          weapons: {
+            weapon_0: { name: "weapon_flashbang", ammo_reserve: 1 },
+            weapon_1: { name: "weapon_ak47", ammo_reserve: 90 },
+          },
+        },
+      ),
+    );
+    expect(events.map((e) => e.type)).not.toContain("FLASH_THROW");
+    expect(events.map((e) => e.type)).not.toContain("GRENADE_THROW");
+  });
+
+  it("does not fire GRENADE_THROW when a rifle reserve drops on reload", () => {
+    const adapter = new CS2Adapter();
+    adapter.handlePayload(
+      payload({}, { weapons: { weapon_0: { name: "weapon_ak47", ammo_reserve: 90 } } }),
+    );
+    const events = adapter.handlePayload(
+      payload({}, { weapons: { weapon_0: { name: "weapon_ak47", ammo_reserve: 60 } } }),
+    );
+    expect(events.map((e) => e.type)).not.toContain("GRENADE_THROW");
   });
 
   it("does not emit a throw when ammo reserves are unchanged", () => {

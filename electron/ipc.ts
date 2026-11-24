@@ -14,6 +14,12 @@ export const VIDEO_EXTENSIONS = [
 export interface IpcDeps {
   store: JsonStore;
   getWindow: () => BrowserWindow | null;
+  /** Secondary window (floating soundboard) whose IPC calls are equally trusted. */
+  getAuxWindow?: () => BrowserWindow | null;
+  /** Show / hide the floating soundboard window. */
+  openFloating?: () => void;
+  closeFloating?: () => void;
+  authorizeMedia: (filePath: string) => string | null;
   /** Called after any settings change so main can re-apply OS-facing behavior. */
   onSettingsChanged?: () => void;
   /** Reflect the live tray "Pause Reaction" label from the renderer's state. */
@@ -22,9 +28,28 @@ export interface IpcDeps {
 
 export function registerIpcHandlers(deps: IpcDeps): void {
   const { store, getWindow } = deps;
+  const trusted = (event: Electron.IpcMainInvokeEvent): boolean => {
+    const fromWindow = (win: BrowserWindow | null): boolean => {
+      if (!win || win.isDestroyed()) return false;
+      if (event.sender !== win.webContents) return false;
+      return event.senderFrame === win.webContents.mainFrame;
+    };
+    if (!fromWindow(getWindow()) && !fromWindow(deps.getAuxWindow?.() ?? null)) return false;
+    const frame = event.senderFrame;
+    if (!frame) return false;
+    try {
+      const u = new URL(frame.url);
+      return u.protocol === "file:" || (process.env.GMB_DEV === "1" && u.origin === new URL(process.env.GMB_DEV_URL || "http://localhost:5173").origin);
+    } catch { return false; }
+  };
+  const handle = (channel: string, listener: (event: Electron.IpcMainInvokeEvent, ...args: any[]) => any) =>
+    ipcMain.handle(channel, (event, ...args) => {
+      if (!trusted(event)) throw new Error("Untrusted IPC sender");
+      return listener(event, ...args);
+    });
 
   // Reflect the renderer's live reaction-paused state into the tray menu.
-  ipcMain.handle("gmb:reaction:set", (_e, paused: boolean) => {
+  handle("gmb:reaction:set", (_e, paused: boolean) => {
     deps.setReactPaused?.(paused === true);
   });
 
@@ -32,7 +57,7 @@ export function registerIpcHandlers(deps: IpcDeps): void {
   // switch output to the virtual CABLE mic. Chromium requires a user gesture to
   // select a non-default output device; the reaction autoplays with no gesture,
   // so we synthesize a benign keystroke here (no app hotkey is a bare "X").
-  ipcMain.handle("gmb:grant-activation", () => {
+  handle("gmb:grant-activation", () => {
     const win = getWindow();
     if (win && !win.isDestroyed()) {
       win.webContents.sendInputEvent({ type: "keyDown", keyCode: "X" });
@@ -41,32 +66,32 @@ export function registerIpcHandlers(deps: IpcDeps): void {
     return true;
   });
 
-  ipcMain.handle("gmb:version", () => process.env.npm_package_version ?? "0.1.0");
+  handle("gmb:version", () => process.env.npm_package_version ?? "0.1.0");
 
-  ipcMain.handle("gmb:data-dir", () => store.getPath());
+  handle("gmb:data-dir", () => store.getPath());
 
   // ---- Runtime log (persisted to a dated file under userData/logs) ----
-  ipcMain.handle("gmb:log:append", (_e, entry: { ts?: number; kind?: string; message?: string }) => {
+  handle("gmb:log:append", (_e, entry: { ts?: number; kind?: string; message?: string }) => {
     appendFileLog(entry);
   });
 
   // ---- Store ----
-  ipcMain.handle("gmb:store:all", (_e, c: CollectionName) => store.all(c));
-  ipcMain.handle("gmb:store:get", (_e, c: CollectionName, id: string) => store.get(c, id));
-  ipcMain.handle("gmb:store:put", (_e, c: CollectionName, doc: { id?: string }) => {
+  handle("gmb:store:all", (_e, c: CollectionName) => store.all(c));
+  handle("gmb:store:get", (_e, c: CollectionName, id: string) => store.get(c, id));
+  handle("gmb:store:put", (_e, c: CollectionName, doc: { id?: string }) => {
     const id = doc?.id;
     if (!id) throw new Error("store:put requires a doc.id");
     store.put(c, id, doc);
     return store.get(c, id);
   });
-  ipcMain.handle("gmb:store:remove", (_e, c: CollectionName, id: string) => {
+  handle("gmb:store:remove", (_e, c: CollectionName, id: string) => {
     store.remove(c, id);
   });
-  ipcMain.handle("gmb:store:clear", (_e, c: CollectionName) => store.clear(c));
+  handle("gmb:store:clear", (_e, c: CollectionName) => store.clear(c));
 
   // ---- Settings ----
-  ipcMain.handle("gmb:settings:get", () => store.get("settings", "main") ?? {});
-  ipcMain.handle("gmb:settings:save", (_e, s: Record<string, unknown>) => {
+  handle("gmb:settings:get", () => store.get("settings", "main") ?? {});
+  handle("gmb:settings:save", (_e, s: Record<string, unknown>) => {
     store.put("settings", "main", { ...(store.get("settings", "main") ?? {}), ...s });
     const win = getWindow();
     win?.webContents.send("gmb:settings-changed", s);
@@ -75,7 +100,7 @@ export function registerIpcHandlers(deps: IpcDeps): void {
   });
 
   // ---- Dialogs ----
-  ipcMain.handle("gmb:dialog:open-audio", async () => {
+  handle("gmb:dialog:open-audio", async () => {
     const win = getWindow();
     const res = await dialog.showOpenDialog(win!, {
       title: "Import audio",
@@ -83,13 +108,16 @@ export function registerIpcHandlers(deps: IpcDeps): void {
       filters: [{ name: "Audio", extensions: AUDIO_EXTENSIONS }],
     });
     if (res.canceled) return [];
-    return res.filePaths.map((p) => {
+    return res.filePaths.flatMap((selectedPath) => {
+      const authorizedPath = deps.authorizeMedia(selectedPath);
+      if (!authorizedPath) return [];
+      const p = authorizedPath;
       const stat = fs.statSync(p);
       return { path: p, name: path.basename(p), size: stat.size };
     });
   });
 
-  ipcMain.handle("gmb:dialog:pick-directory", async () => {
+  handle("gmb:dialog:pick-directory", async () => {
     const win = getWindow();
     const res = await dialog.showOpenDialog(win!, {
       title: "Import audio folder",
@@ -100,7 +128,7 @@ export function registerIpcHandlers(deps: IpcDeps): void {
   });
 
   // Pick a video whose audio track should be extracted into a music asset.
-  ipcMain.handle("gmb:dialog:open-video", async () => {
+  handle("gmb:dialog:open-video", async () => {
     const win = getWindow();
     const res = await dialog.showOpenDialog(win!, {
       title: "Import video (extract audio)",
@@ -108,7 +136,10 @@ export function registerIpcHandlers(deps: IpcDeps): void {
       filters: [{ name: "Video", extensions: VIDEO_EXTENSIONS }],
     });
     if (res.canceled) return [];
-    return res.filePaths.map((p) => {
+    return res.filePaths.flatMap((selectedPath) => {
+      const authorizedPath = deps.authorizeMedia(selectedPath);
+      if (!authorizedPath) return [];
+      const p = authorizedPath;
       const stat = fs.statSync(p);
       return { path: p, name: path.basename(p), size: stat.size };
     });
@@ -117,17 +148,17 @@ export function registerIpcHandlers(deps: IpcDeps): void {
   // Persist an editor-extracted WAV (from a video) into userData/audio so the
   // asset does not depend on the source video file. fileName is sanitized to a
   // bare basename to prevent path traversal.
-  ipcMain.handle("gmb:audio:save-extracted", async (_e, fileName: string, bytes: ArrayBuffer | Uint8Array) => {
+  handle("gmb:audio:save-extracted", async (_e, fileName: string, bytes: ArrayBuffer | Uint8Array) => {
     const safe = path.basename(fileName).replace(/[^a-zA-Z0-9._-]/g, "_");
     const dir = path.join(store.getPath(), "audio");
     fs.mkdirSync(dir, { recursive: true });
     const out = path.join(dir, safe);
     fs.writeFileSync(out, Buffer.from(bytes as ArrayBuffer));
-    return out;
+    return deps.authorizeMedia(out) ?? out;
   });
 
   // Pick a local image used as an audio asset's cover (§5 "set cover").
-  ipcMain.handle("gmb:dialog:pick-image", async () => {
+  handle("gmb:dialog:pick-image", async () => {
     const win = getWindow();
     const res = await dialog.showOpenDialog(win!, {
       title: "Select cover image",
@@ -135,15 +166,19 @@ export function registerIpcHandlers(deps: IpcDeps): void {
       filters: [{ name: "Images", extensions: ["jpg", "jpeg", "png", "webp", "bmp", "gif"] }],
     });
     if (res.canceled || !res.filePaths[0]) return null;
-    return res.filePaths[0];
+    return deps.authorizeMedia(res.filePaths[0]);
   });
 
-  ipcMain.handle("gmb:dir:scan-audio", async (_e, dir: string) => {
-    return scanAudioDir(dir, 0);
+  handle("gmb:dir:scan-audio", async (_e, dir: string) => {
+    return scanAudioDir(dir, 0).flatMap((f) => {
+      const p = deps.authorizeMedia(f.path);
+      return p ? [{ ...f, path: p }] : [];
+    });
   });
 
-  ipcMain.handle("gmb:audio:meta", async (_e, p: string) => {
+  handle("gmb:audio:meta", async (_e, p: string) => {
     try {
+      if (!deps.authorizeMedia(p)) return { duration: undefined, bytes: 0 };
       const stat = fs.statSync(p);
       const duration = probeDuration(p);
       return { duration, bytes: stat.size };
@@ -152,13 +187,15 @@ export function registerIpcHandlers(deps: IpcDeps): void {
     }
   });
 
-  ipcMain.handle("gmb:media:url", (_e, p: string) => {
+  handle("gmb:media:url", (_e, p: string) => {
+    const authorizedPath = deps.authorizeMedia(p);
+    if (!authorizedPath) throw new Error("Media file is not authorized");
     // Custom scheme served by the privileged protocol handler, same process.
-    return `appmedia://local/${encodeURIComponent(p)}`;
+    return `appmedia://local/${encodeURIComponent(authorizedPath)}`;
   });
 
   // ---- Music Box JSON export / import ----
-  ipcMain.handle("gmb:file:export-json", async (_e, defaultName: string, content: string) => {
+  handle("gmb:file:export-json", async (_e, defaultName: string, content: string) => {
     const win = getWindow();
     const res = await dialog.showSaveDialog(win!, {
       title: "Export Music Box",
@@ -170,7 +207,7 @@ export function registerIpcHandlers(deps: IpcDeps): void {
     return true;
   });
 
-  ipcMain.handle("gmb:file:import-json", async () => {
+  handle("gmb:file:import-json", async () => {
     const win = getWindow();
     const res = await dialog.showOpenDialog(win!, {
       title: "Import Music Box",
@@ -182,8 +219,22 @@ export function registerIpcHandlers(deps: IpcDeps): void {
   });
 
   // ---- Window controls ----
-  ipcMain.handle("gmb:window:minimize", () => getWindow()?.minimize());
-  ipcMain.handle("gmb:window:close", () => getWindow()?.close());
+  handle("gmb:window:minimize", () => getWindow()?.minimize());
+  handle("gmb:window:close", () => getWindow()?.close());
+
+  // ---- Floating soundboard window ----
+  handle("gmb:floating:open", () => deps.openFloating?.());
+  handle("gmb:floating:close", () => deps.closeFloating?.());
+  // Manual soundboard plays are relayed to the main window, where the single
+  // audio engine owns volume, routing and playback history.
+  handle("gmb:soundboard:play", (_e, assetId: unknown) => {
+    if (typeof assetId !== "string" || !assetId) return false;
+    getWindow()?.webContents.send("gmb:manual-play", assetId);
+    return true;
+  });
+  handle("gmb:soundboard:stop", () => {
+    getWindow()?.webContents.send("gmb:manual-stop");
+  });
 }
 
 /** Build a single human-readable log line (time + kind + message). */

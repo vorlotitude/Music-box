@@ -8,6 +8,7 @@ import {
   net,
   nativeImage,
   globalShortcut,
+  screen,
   type MenuItemConstructorOptions,
 } from "electron";
 import path from "node:path";
@@ -21,14 +22,6 @@ import { LcuClient } from "../game/LcuClient";
 import { registerIpcHandlers, appendFileLog } from "../ipc";
 
 const DEV_URL = process.env.GMB_DEV_URL || "http://localhost:5173";
-const IS_DEV = process.env.GMB_DEV === "1" || !app.isPackaged;
-
-// Electron's Chromium sandbox fails to bootstrap (crash 0x80000003) when the
-// unpacked exe lives on a secondary drive / is unsigned — common when a user
-// "installs" the app on another volume. This is a local-trust companion app
-// (loads only local content + the user's own audio), so disable the sandbox
-// up front instead of crashing mid-launch. Must be set before app is ready.
-app.commandLine.appendSwitch("no-sandbox");
 
 // Single-instance: a second launch focuses the existing window instead of
 // starting a duplicate GSI listener / audio engine (Phase 2 §11).
@@ -38,6 +31,8 @@ if (!gotLock) {
 }
 
 let mainWindow: BrowserWindow | null = null;
+/** Always-on-top manual soundboard window (lazily created, then hidden/shown). */
+let floatingWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
 let storeRef: JsonStore | null = null;
 
@@ -99,7 +94,7 @@ function createWindow(store: JsonStore): BrowserWindow {
       preload: path.join(__dirname, "../preload/index.js"),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false,
+      sandbox: true,
     },
   });
 
@@ -138,6 +133,81 @@ function createWindow(store: JsonStore): BrowserWindow {
   return win;
 }
 
+/**
+ * Compact frameless soundboard that stays above the game. It renders the same
+ * bundle at ?floating=1 (a light standalone UI, no second GameController) and
+ * sends manual play commands back to the main window's audio engine.
+ */
+function createFloatingWindow(): BrowserWindow {
+  if (floatingWindow && !floatingWindow.isDestroyed()) return floatingWindow;
+  const area = screen.getPrimaryDisplay().workArea;
+  const win = new BrowserWindow({
+    width: 300,
+    height: 460,
+    minWidth: 240,
+    minHeight: 260,
+    x: area.x + area.width - 320,
+    y: area.y + 64,
+    show: false,
+    frame: false,
+    resizable: true,
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    backgroundColor: "#0a0a0c",
+    title: "Soundboard",
+    webPreferences: {
+      preload: path.join(__dirname, "../preload/index.js"),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+
+  win.setAlwaysOnTop(true, "floating");
+  if (process.env.GMB_DEV === "1") {
+    win.loadURL(`${process.env.GMB_DEV_URL || DEV_URL}?floating=1`);
+  } else {
+    win.loadFile(path.join(__dirname, "../../renderer/index.html"), {
+      query: { floating: "1" },
+    });
+  }
+
+  win.webContents.on(
+    "console-message",
+    (_e: unknown, _level: unknown, message: unknown) => {
+      appendFileLog({ ts: Date.now(), kind: "renderer", message: `[S] ${String(message)}` });
+    },
+  );
+
+  win.once("ready-to-show", () => win.show());
+  win.on("show", () => refreshTray());
+  win.on("hide", () => refreshTray());
+  win.on("closed", () => {
+    floatingWindow = null;
+    refreshTray();
+  });
+
+  floatingWindow = win;
+  return win;
+}
+
+function showFloatingWindow(): void {
+  const win = createFloatingWindow();
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+}
+
+function hideFloatingWindow(): void {
+  if (floatingWindow && !floatingWindow.isDestroyed()) floatingWindow.hide();
+}
+
+function toggleFloatingWindow(): void {
+  const win = floatingWindow;
+  if (win && !win.isDestroyed() && win.isVisible()) win.hide();
+  else showFloatingWindow();
+}
+
 function createTrayIcon() {
   const img = nativeImage.createFromDataURL(
     "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAUElEQVR42mNkwAL+g4HpGAsDA4MAiJ3yGNbU0uJAiInBTQcBEx9swjggkH9xnABkHL4ZKJxwsMSokBCyhtEVF0GyEwPLR/jFClgyMoI5QNEWABg5HBL78j3nAAAAAElFTkSuQmCC",
@@ -160,6 +230,12 @@ function refreshTray(): void {
 
   const template: MenuItemConstructorOptions[] = [
     { label: "Open Game Music Box", click: () => showWindow(win) },
+    {
+      label: "Soundboard",
+      type: "checkbox",
+      checked: !!floatingWindow && !floatingWindow.isDestroyed() && floatingWindow.isVisible(),
+      click: () => toggleFloatingWindow(),
+    },
     { type: "separator" },
     {
       label: reactPaused ? "Resume Reaction" : "Pause Reaction",
@@ -261,6 +337,7 @@ function applyShortcuts(store: JsonStore): void {
     globalShortcut.register("CommandOrControl+Shift+P", () =>
       sendCommand(mainWindow, { kind: "toggle-reaction" }),
     );
+    globalShortcut.register("CommandOrControl+Shift+B", () => toggleFloatingWindow());
   } catch {
     /* hotkey registration may fail on locked sessions; non-fatal */
   }
@@ -271,12 +348,22 @@ let gsi: GsiServer | null = null;
 let monitor: ProcessMonitor | null = null;
 let lcu: LcuClient | null = null;
 let monitoringStarted = false;
+const authorizedMedia = new Set<string>();
+function authorizeMedia(filePath: string): string | null {
+  try {
+    const real = fs.realpathSync(filePath);
+    if (!fs.statSync(real).isFile()) return null;
+    authorizedMedia.add(real.toLocaleLowerCase());
+    return real;
+  } catch { return null; }
+}
 
 function startMonitoring(): void {
   if (monitoringStarted || !storeRef) return;
   monitoringStarted = true;
   const port =
     Number(process.env.GMB_GSI_PORT ?? (storeRef.get("settings", "main") as any)?.gsiPort ?? 3001);
+  const configuredSecret = (storeRef.get("settings", "main") as any)?.gsiSharedSecret;
   gsi = new GsiServer(port, {
     onPayload: (body: Record<string, unknown>) => {
       if (mainWindow && !mainWindow.isDestroyed()) {
@@ -285,7 +372,7 @@ function startMonitoring(): void {
     },
     onFirstContact: () => log("GSI: first contact from CS2"),
     onError: (err: Error) => log(`GSI: ${err.message}`),
-  });
+  }, typeof configuredSecret === "string" ? configuredSecret : undefined);
   gsi.start().catch((err: Error) => log(`GSI failed to start on ${port}: ${err.message}`));
 
   monitor = new ProcessMonitor(
@@ -331,7 +418,7 @@ function applyMonitoring(store: JsonStore): void {
 protocol.registerSchemesAsPrivileged([
   {
     scheme: "appmedia",
-    privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true },
+    privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true, stream: true },
   },
 ]);
 
@@ -341,13 +428,25 @@ app.whenReady().then(async () => {
   protocol.handle("appmedia", async (req) => {
     try {
       const url = new URL(req.url);
+      if (url.host !== "local" || (req.method !== "GET" && req.method !== "HEAD")) return new Response("forbidden", { status: 403 });
       const filePath = decodeURIComponent(url.pathname.replace(/^\//, ""));
-      // Renderer `fetch(appmedia://…)` is a cross-origin request — the file
-      // response must carry ACAO, otherwise the renderer can't read the bytes
-      // (video → audio extraction silently failed with no CORS header).
-      const res = await net.fetch(pathToFileURL(filePath).toString());
+      const real = fs.realpathSync(filePath);
+      if (!authorizedMedia.has(real.toLocaleLowerCase())) return new Response("forbidden", { status: 403 });
+      const origin = req.headers.get("origin");
+      // Only a window loaded from the Vite dev server has an http origin; the
+      // packaged/dev-app window is loaded from file:// and sends "null".
+      const allowedOrigin =
+        process.env.GMB_DEV === "1" ? new URL(process.env.GMB_DEV_URL || DEV_URL).origin : "null";
+      // XHR/media requests from a file:// page may omit Origin entirely; the
+      // authorizedMedia whitelist already gates which files can be served.
+      if (origin && origin !== allowedOrigin) return new Response("forbidden", { status: 403 });
+      const res = await net.fetch(pathToFileURL(real).toString());
       const headers = new Headers(res.headers);
-      headers.set("Access-Control-Allow-Origin", "*");
+      if (origin) {
+        headers.set("Access-Control-Allow-Origin", allowedOrigin);
+        headers.set("Vary", "Origin");
+      }
+      headers.set("X-Content-Type-Options", "nosniff");
       return new Response(res.body, { status: res.status, headers });
     } catch {
       return new Response("bad request", { status: 400 });
@@ -375,11 +474,16 @@ app.whenReady().then(async () => {
   registerIpcHandlers({
     store,
     getWindow,
+    getAuxWindow: () => floatingWindow,
+    openFloating: () => showFloatingWindow(),
+    closeFloating: () => hideFloatingWindow(),
+    authorizeMedia,
     // Re-apply OS-facing behavior whenever settings change (startup, hotkeys,
     // monitoring). NO registry/Defender/SAC/security-policy writes happen here.
     onSettingsChanged: () => {
       applyLoginItem(storeRef!);
       applyShortcuts(storeRef!);
+      if (monitoringStarted) stopMonitoring();
       applyMonitoring(storeRef!);
       refreshTray();
     },

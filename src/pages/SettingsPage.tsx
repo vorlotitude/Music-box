@@ -77,6 +77,7 @@ export function SettingsPage() {
           <KbdList>
             <li><code>Ctrl + Shift + M</code><span>{t("settings.shortcutOpen")}</span></li>
             <li><code>Ctrl + Shift + P</code><span>{t("settings.shortcutPause")}</span></li>
+            <li><code>Ctrl + Shift + B</code><span>{t("settings.shortcutSoundboard")}</span></li>
           </KbdList>
         </Card>
 
@@ -123,6 +124,9 @@ export function SettingsPage() {
           </Field>
           <Field label={t("settings.gsiPort")} hint={t("settings.gsiPortHint")}>
             <Num value={settings.gsiPort} onChange={(v) => set({ gsiPort: Number(v) })} />
+          </Field>
+          <Field label="GSI 共享密钥（可选）" hint="不填则兼容默认 CS2 配置；填写后需在 GSI 请求中发送 X-GMB-Token，官方 cfg 通常无法配置自定义请求头。">
+            <input type="password" value={settings.gsiSharedSecret ?? ""} onChange={(e) => set({ gsiSharedSecret: e.target.value || undefined })} placeholder="留空以保持兼容" />
           </Field>
           <Field label={t("settings.devMode")} hint={t("settings.devModeHint")}>
             <Toggle checked={settings.developerMode} onChange={(v) => set({ developerMode: v })} />

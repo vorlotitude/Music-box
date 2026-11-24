@@ -50,6 +50,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     });
   }, [setPaused]);
 
+  // Manual soundboard commands relayed from the floating window (via main).
+  useEffect(() => {
+    const offPlay = bridge.onManualPlay((assetId) => {
+      void controllerRef.current?.playAssetNow(assetId);
+    });
+    const offStop = bridge.onManualStop(() => {
+      controllerRef.current?.stopAll();
+    });
+    return () => {
+      offPlay();
+      offStop();
+    };
+  }, []);
+
   useEffect(() => {
     let disposed = false;
     (async () => {

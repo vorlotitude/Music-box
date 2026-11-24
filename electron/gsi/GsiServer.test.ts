@@ -63,9 +63,23 @@ describe("GsiServer", () => {
     expect(server.lastContacted).toBe(true);
   });
 
+  it("requires the optional shared secret when configured", async () => {
+    const secured = new GsiServer(port, { onPayload: (b) => payloads.push(b) }, "local-secret");
+    await secured.start();
+    try {
+      expect((await postJson(port, { provider: {} })).status).toBe(401);
+      const res = await fetch(`http://127.0.0.1:${port}/gamestate`, {
+        method: "POST", headers: { "Content-Type": "application/json", "X-GMB-Token": "local-secret" },
+        body: JSON.stringify({ provider: {} }),
+      });
+      expect(res.status).toBe(200);
+      expect(payloads).toHaveLength(1);
+    } finally { await secured.stop(); }
+  });
+
   it("reports first contact exactly once across many pushes", async () => {
     await server.start();
-    for (let i = 0; i < 5; i++) await postJson(port, { i });
+    for (let i = 0; i < 5; i++) await postJson(port, { provider: { name: "csgo" }, i });
     expect(payloads).toHaveLength(5);
     expect(firstContacts).toBe(1); // only the first successful push fires it
   });

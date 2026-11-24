@@ -150,6 +150,10 @@ export function LibraryPage() {
         </Row>
       </PageHeader>
 
+      <Card style={{ margin: "0 20px 14px", padding: "12px 16px" }}>
+        <Muted>先把音频导入到这里；然后到“音乐盒 → 规则”，按“游戏事件 → 播放音频”绑定。曲目可用“试听”按钮检查，编辑可设置分类、音量和标签。</Muted>
+      </Card>
+
       <Toolbar>
         <SearchBox>
           <Search size={15} />

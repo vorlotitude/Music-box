@@ -42,6 +42,15 @@ export interface GmBridge {
   importJson: () => Promise<{ name: string; content: string } | null>;
   minimize: () => Promise<void>;
   close: () => Promise<void>;
+  /** Show / hide the always-on-top manual soundboard window. */
+  openFloating: () => Promise<void>;
+  closeFloating: () => Promise<void>;
+  /** Manual soundboard: play one library asset now, or stop everything. */
+  manualPlay: (assetId: string) => Promise<boolean>;
+  manualStop: () => Promise<void>;
+  /** Main-window listeners for soundboard commands (return an unsubscribe). */
+  onManualPlay: (cb: (assetId: string) => void) => () => void;
+  onManualStop: (cb: () => void) => () => void;
   /** Commands pushed from the main process (tray / global shortcuts). */
   onCommand: (cb: (cmd: { kind: string; to?: string }) => void) => void;
   /** Report the live reaction-paused state so the tray menu label stays accurate. */
@@ -109,6 +118,12 @@ function createMock(): GmBridge {
     importJson: async () => null,
     minimize: async () => void 0,
     close: async () => void 0,
+    openFloating: async () => void 0,
+    closeFloating: async () => void 0,
+    manualPlay: async () => false,
+    manualStop: async () => void 0,
+    onManualPlay: () => () => void 0,
+    onManualStop: () => () => void 0,
     onCommand: () => void 0,
     sendReactionPaused: async () => void 0,
     appendLog: async () => void 0,

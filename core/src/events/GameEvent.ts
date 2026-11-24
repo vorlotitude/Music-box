@@ -13,6 +13,8 @@ export type GameEventType =
   | "GAME_END"
   // Round
   | "ROUND_START"
+  | "HALFTIME"
+  | "FREEZETIME_START"
   | "ROUND_WIN"
   | "ROUND_LOSS"
   // Player actions / outcomes
@@ -33,7 +35,8 @@ export type GameEventType =
   // State thresholds
   | "LOW_HP"
   | "KILLSTREAK"
-  | "MULTIKILL";
+  | "MULTIKILL"
+  | "FIVE_KILL";
 
 /** Stable identifier for a supported game platform. */
 export type GameId = "cs2" | "valorant" | "pubg" | "apex" | "lol" | "unknown";
@@ -88,6 +91,8 @@ export const GAME_EVENT_TYPES: GameEventType[] = [
   "GAME_START",
   "GAME_END",
   "ROUND_START",
+  "HALFTIME",
+  "FREEZETIME_START",
   "ROUND_WIN",
   "ROUND_LOSS",
   "PLAYER_KILL",
@@ -105,4 +110,5 @@ export const GAME_EVENT_TYPES: GameEventType[] = [
   "LOW_HP",
   "KILLSTREAK",
   "MULTIKILL",
+  "FIVE_KILL",
 ];

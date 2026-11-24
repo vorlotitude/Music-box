@@ -69,6 +69,25 @@ const api = {
   minimize: () => ipcRenderer.invoke("gmb:window:minimize"),
   close: () => ipcRenderer.invoke("gmb:window:close"),
 
+  // Floating soundboard window
+  openFloating: () => ipcRenderer.invoke("gmb:floating:open") as Promise<void>,
+  closeFloating: () => ipcRenderer.invoke("gmb:floating:close") as Promise<void>,
+  /** Play one library asset immediately (relayed to the main window's engine). */
+  manualPlay: (assetId: string) =>
+    ipcRenderer.invoke("gmb:soundboard:play", assetId) as Promise<boolean>,
+  manualStop: () => ipcRenderer.invoke("gmb:soundboard:stop") as Promise<void>,
+  /** Main window → commands fired by the floating window. Returns an unsubscribe. */
+  onManualPlay: (cb: (assetId: string) => void) => {
+    const listener = (_e: Electron.IpcRendererEvent, assetId: string) => cb(assetId);
+    ipcRenderer.on("gmb:manual-play", listener);
+    return () => ipcRenderer.removeListener("gmb:manual-play", listener);
+  },
+  onManualStop: (cb: () => void) => {
+    const listener = () => cb();
+    ipcRenderer.on("gmb:manual-stop", listener);
+    return () => ipcRenderer.removeListener("gmb:manual-stop", listener);
+  },
+
   // Commands pushed from main (tray / global shortcuts): { kind } | { kind, to }
   onCommand: (cb: (cmd: { kind: string; to?: string }) => void) => {
     ipcRenderer.on("gmb:command", (_e, cmd) => cb(cmd));

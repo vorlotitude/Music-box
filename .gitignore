@@ -41,5 +41,6 @@ verify-remote.js
 .screenshots/
 *.mp4
 
-# Personal progress notes
+# Personal progress notes / handover docs
 Game Music Box 项目进度*.md
+Game Music Box 交接文档*.md

@@ -1,15 +1,14 @@
 // @vitest-environment jsdom
 /**
- * Renderer UI test for the visual Rule Builder (RulesPage).
+ * Renderer UI test for the categorized trigger board (RulesPage).
  *
- * Covers the "Create Rule" leg of the §28 UI flow: the user picks an event in
- * WHEN, adds an optional condition in IF, and saves. The rule must be written
- * to the store AND attached to the currently-selected Music Box. The store
- * runs on the in-memory bridge mock, and `controllerRef.current` is null here
- * so `reloadRules()` is a no-op.
+ * Each canonical game event gets its own trigger area, grouped under a few
+ * category headings. A trigger holds an ordered list of tracks, a per-trigger
+ * "random play" switch, and an enabled switch. All edits persist immediately
+ * through the store (and the box reference table).
  */
 import { describe, it, expect } from "vitest";
-import { render, screen, waitFor, fireEvent } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import "@testing-library/jest-dom/vitest";
 import { MemoryRouter } from "react-router-dom";
@@ -17,22 +16,35 @@ import { ThemeProvider } from "styled-components";
 import { theme } from "../theme";
 import { RulesPage } from "./RulesPage";
 import { useApp } from "../state/useApp";
-import type { MusicBox } from "@core/rules/Rule";
+import type { MusicBox, Rule } from "@core/rules/Rule";
 import type { AudioAsset } from "@core/library/AudioAsset";
 
 const box: MusicBox = {
-  id: "box1", name: "Chaotic Victory", description: "", game: "cs2",
-  rules: [], volume: 1, createdAt: 1, updatedAt: 1, enabled: true,
+  id: "box1", name: "CS2 Box", description: "", game: "cs2",
+  rules: ["r_win"], volume: 1, createdAt: 1, updatedAt: 1, enabled: true,
 };
 
-const asset: AudioAsset = {
-  id: "a1", filePath: "/m/victory.mp3", title: "Victory", artist: "",
-  album: "", duration: 10, genre: "", tags: [], category: "music",
-  volume: 1, favorite: false, addedAt: 1, playCount: 0,
+const winRule: Rule = {
+  id: "r_win", name: "回合胜利", game: "cs2", event: "ROUND_WIN",
+  conditions: [], action: { type: "PLAY_SEQUENTIAL", assetIds: ["a1", "a2"] },
+  priority: 95, cooldownMs: 8000, route: "BOTH", enabled: true,
+  createdAt: 1, updatedAt: 1,
 };
+
+const asset = (id: string, title: string): AudioAsset => ({
+  id, filePath: `/m/${id}.mp3`, title, artist: "", album: "",
+  duration: 10, genre: "", tags: [], category: "music",
+  volume: 1, favorite: false, addedAt: 1, playCount: 0,
+});
 
 function renderPage() {
-  useApp.setState({ ready: true, assets: [asset], boxes: [box], rules: [] });
+  useApp.setState({
+    ready: true,
+    assets: [asset("a1", "Victory"), asset("a2", "Clown")],
+    boxes: [box],
+    rules: [winRule],
+    settings: { ...useApp.getState().settings, language: "en" },
+  });
   return render(
     <ThemeProvider theme={theme}>
       <MemoryRouter initialEntries={["/?box=box1"]}>
@@ -42,106 +54,74 @@ function renderPage() {
   );
 }
 
-/** Comboboxes appear in JSX order: box, event, asset, actionType, priority, cooldown, route. */
-function selects() {
-  return screen.getAllByRole("combobox");
-}
+const savedRule = (id: string) => useApp.getState().rules.find((r) => r.id === id);
 
-describe("RulesPage visual rule builder", () => {
-  it("shows the builder and auto-selects the first audio asset as the reaction", async () => {
+describe("RulesPage trigger board", () => {
+  it("groups triggers by category and lists bound audio in order", () => {
     renderPage();
-    expect(screen.getByText("NEW RULE")).toBeInTheDocument();
-    const assetPick = selects()[2];
-    await waitFor(() => expect(assetPick).toHaveValue("a1"));
-    expect(screen.getAllByText("Victory").length).toBeGreaterThan(0); // chip + option
+    expect(screen.getByText("Round result")).toBeInTheDocument();
+    expect(screen.getByText("Utility")).toBeInTheDocument();
+
+    const block = screen.getByTestId("event-ROUND_WIN");
+    expect(within(block).getByText("回合胜利")).toBeInTheDocument();
+    expect(within(block).getByTestId("track-ROUND_WIN-0")).toHaveTextContent("Victory");
+    expect(within(block).getByTestId("track-ROUND_WIN-1")).toHaveTextContent("Clown");
+    expect(screen.getByText("2 tracks")).toBeInTheDocument();
   });
 
-  it("creates a rule for the chosen event and binds it to the selected box", async () => {
+  it("adds a library track to an empty trigger and attaches a new rule", async () => {
     const user = userEvent.setup();
     renderPage();
 
-    await user.selectOptions(selects()[1], "ROUND_LOSS");
-
-    await user.click(screen.getByRole("button", { name: /create rule/i }));
+    await user.selectOptions(screen.getByTestId("add-ROUND_LOSS"), "a1");
 
     await waitFor(() => {
       const saved = useApp.getState().rules.find((r) => r.event === "ROUND_LOSS");
-      expect(saved).toBeTruthy();
-      expect(saved!.action.type).toBe("PLAY_AUDIO");
-      if (saved!.action.type === "PLAY_AUDIO") {
-        expect(saved!.action.assetId).toBe("a1");
-      }
-      expect(saved!.priority).toBe(50);
-      expect(saved!.cooldownMs).toBe(8000);
-      expect(saved!.game).toBe("cs2");
+      expect(saved?.action).toEqual({ type: "PLAY_AUDIO", assetId: "a1" });
     });
-    // The rule must also be attached to the selected Music Box.
-    await waitFor(() => {
-      const { rules } = useApp.getState();
-      expect(rules.length).toBe(1);
-      const bx = useApp.getState().boxes.find((b) => b.id === "box1")!;
-      expect(bx.rules).toContain(rules[0].id);
-      expect(bx.rules.length).toBe(1);
-    });
+    const bx = useApp.getState().boxes.find((b) => b.id === "box1")!;
+    expect(bx.rules).toHaveLength(2);
+    expect(within(screen.getByTestId("event-ROUND_LOSS")).getByTestId("track-ROUND_LOSS-0"))
+      .toHaveTextContent("Victory");
   });
 
-  it("binds the reaction by dragging a track onto the slot (§14)", async () => {
-    const user = userEvent.setup();
-    renderPage();
-    useApp.setState({
-      assets: [asset, { ...asset, id: "a2", title: "Clown", category: "sfx" }],
-    });
-    const dt: any = (() => {
-      const m = new Map<string, string>();
-      return {
-        setData: (k: string, v: string) => m.set(k, v),
-        getData: (k: string) => m.get(k) ?? "",
-        types: [], effectAllowed: "", dropEffect: "",
-      };
-    })();
-
-    fireEvent.dragStart(await screen.findByTitle("Clown"), { dataTransfer: dt });
-    fireEvent.drop(screen.getByTestId("then-slot"), { dataTransfer: dt });
-
-    await waitFor(() => expect(selects()[2]).toHaveValue("a2"));
-    await userEvent.click(screen.getByRole("button", { name: /create rule/i }));
-    await waitFor(() => {
-      const saved = useApp.getState().rules[0];
-      expect(saved).toBeTruthy();
-      if (saved!.action.type === "PLAY_AUDIO") expect(saved!.action.assetId).toBe("a2");
-    });
-  });
-
-  it("shows a live JSON preview in Advanced mode (§13)", async () => {
-    const json = () => screen.getByTestId("rule-json");
-    renderPage();
-    expect(screen.queryByTestId("rule-json")).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: /advanced/i }));
-    expect(json().textContent).toContain('"event": "ROUND_WIN"');
-    expect(json().textContent).toContain('"cooldownMs": 8000');
-
-    // The preview tracks builder edits in real time (event → ROUND_LOSS).
-    await userEvent.selectOptions(selects()[1], "ROUND_LOSS");
-    expect(json().textContent).toContain('"event": "ROUND_LOSS"');
-  });
-
-  it("includes an added IF condition in the saved rule", async () => {
+  it("turns on random playback for a trigger", async () => {
     const user = userEvent.setup();
     renderPage();
 
-    await user.click(screen.getByText(/add condition/i));
-    // A condition row (field + operator selects) appears before THEN.
-    await user.click(screen.getByRole("button", { name: /create rule/i }));
+    await user.click(screen.getByLabelText("回合胜利 Random play"));
 
     await waitFor(() => {
-      const saved = useApp.getState().rules[0];
-      expect(saved).toBeTruthy();
-      expect(saved!.conditions).toHaveLength(1);
-      expect(saved!.conditions[0]).toMatchObject({
-        field: "session.winStreak",
-        operator: ">=",
-        value: 2,
-      });
+      expect(savedRule("r_win")!.action).toEqual({ type: "PLAY_RANDOM", assetIds: ["a1", "a2"] });
+    });
+    expect(screen.getByText(/Random play: one track is picked/)).toBeInTheDocument();
+  });
+
+  it("reorders tracks within a trigger", async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(screen.getByLabelText("Move down Victory"));
+
+    await waitFor(() => {
+      expect(savedRule("r_win")!.action).toEqual({ type: "PLAY_SEQUENTIAL", assetIds: ["a2", "a1"] });
+    });
+    expect(screen.getByTestId("track-ROUND_WIN-0")).toHaveTextContent("Clown");
+  });
+
+  it("removes the rule once its last track is removed", async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(screen.getByLabelText("Remove Victory"));
+    await waitFor(() => {
+      expect(savedRule("r_win")!.action).toEqual({ type: "PLAY_AUDIO", assetId: "a2" });
+    });
+
+    await user.click(await screen.findByLabelText("Remove Clown"));
+    await waitFor(() => {
+      expect(savedRule("r_win")).toBeUndefined();
+      expect(useApp.getState().boxes.find((b) => b.id === "box1")!.rules).not.toContain("r_win");
     });
   });
 });

@@ -61,6 +61,12 @@ class FakeBridge implements GmBridge {
   importJson = async () => null;
   minimize = async () => void 0;
   close = async () => void 0;
+  openFloating = async () => void 0;
+  closeFloating = async () => void 0;
+  manualPlay = async (_assetId: string) => true;
+  manualStop = async () => void 0;
+  onManualPlay = (_cb: (assetId: string) => void) => () => void 0;
+  onManualStop = (_cb: () => void) => () => void 0;
   onCommand = (_cb: (cmd: { kind: string; to?: string }) => void) => void 0;
   sendReactionPaused = async (_paused: boolean) => void 0;
 

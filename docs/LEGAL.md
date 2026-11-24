@@ -23,7 +23,7 @@ recorded as a known limitation below instead.
 | Item | Status / Note |
 | --- | --- |
 | Supported interface | **Game State Integration (GSI)** — an official, opt-in HTTP/JSON hook the game itself pushes to. No memory access. |
-| Terms checked | GSI is a publicly documented, non-cheat, always permitted state feed. |
+| Terms checked | GSI is a documented opt-in state feed. This project has not obtained a case-specific endorsement from Valve; users should follow current game and platform terms. |
 | Anti-cheat considerations | None triggered: we are a passive HTTP receiver on localhost, we never touch the game process. |
 | Data collected | Read-only: provider info, map phase, round phase/win team, player health/kills. Stored locally only. |
 | Known limitations | GSI reacts with integration/chunk granularity; sub-second "utility" events (exact flash origin) are inferred, not observed. Bomb/mvp timings are approximated from round phase state. |

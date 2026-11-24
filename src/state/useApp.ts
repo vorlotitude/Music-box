@@ -18,6 +18,7 @@ export interface DefaultSettings {
   /** Mic level 0..1 that must be exceeded to trigger ducking (§7 threshold). */
   duckThreshold: number;
   gsiPort: number;
+  gsiSharedSecret?: string;
   autoDetect: boolean;
   startWithWindows: boolean;
   minimizeToTray: boolean;
@@ -95,15 +96,21 @@ const CS2_SFX: Cs2SfxDef[] = [
   { id: "vx_cs2_grenade_01", file: "vx_cs2_grenade_01.wav", title: "投掷手雷", duration: 0.7 },
   { id: "vx_cs2_flash_01", file: "vx_cs2_flash_01.wav", title: "闪光弹", duration: 0.28 },
   { id: "vx_cs2_smoke_01", file: "vx_cs2_smoke_01.wav", title: "烟雾弹", duration: 0.8 },
+  { id: "vx_cs2_plant_01", file: "vx_cs2_plant_01.wav", title: "成功下包", duration: 0.6 },
+  { id: "vx_cs2_half_01", file: "vx_cs2_half_01.wav", title: "半场换边", duration: 0.7 },
+  { id: "vx_cs2_ace_01", file: "vx_cs2_ace_01.wav", title: "五杀", duration: 0.9 },
 ];
 
 const CS2_RULES: Cs2RuleDef[] = [
   { id: "ru_9f1c2e3a4b5d4c6e8a7f9b0c1d2e3f41", name: "回合胜利", event: "ROUND_WIN", priority: 95, cooldownMs: 8000 },
   { id: "ru_1a2b3c4d5e6f4a7b8c9d0e1f2a3b4c52", name: "回合失败", event: "ROUND_LOSS", priority: 90, cooldownMs: 8000 },
-  { id: "ru_3c4d5e6f7a8b4c9d0e1f2a3b4c5d6e63", name: "游戏开始/换边准备", event: "GAME_START", priority: 20, cooldownMs: 5000 },
+  { id: "ru_3c4d5e6f7a8b4c9d0e1f2a3b4c5d6e63", name: "回合准备阶段", event: "FREEZETIME_START", priority: 20, cooldownMs: 5000 },
   { id: "ru_5e6f7a8b9c0d4e1f2a3b4c5d6e7f8a74", name: "投掷手雷", event: "GRENADE_THROW", priority: 30, cooldownMs: 1200 },
   { id: "ru_abc1234567894def0a1b2c3d4e5f6a85", name: "闪光弹", event: "FLASH_THROW", priority: 30, cooldownMs: 1200 },
   { id: "ru_def456789abc4f0123456789abcdef96", name: "烟雾弹", event: "SMOKE_THROW", priority: 30, cooldownMs: 1200 },
+  { id: "ru_bombplanted_gmb_2026", name: "成功下包", event: "BOMB_PLANTED", priority: 40, cooldownMs: 5000 },
+  { id: "ru_halftime_gmb_2026", name: "半场换边", event: "HALFTIME", priority: 20, cooldownMs: 5000 },
+  { id: "ru_fivekill_gmb_2026", name: "五杀", event: "FIVE_KILL", priority: 100, cooldownMs: 8000 },
 ];
 
 async function ensureCs2Defaults(
@@ -146,6 +153,10 @@ async function ensureCs2Defaults(
     GRENADE_THROW: "vx_cs2_grenade_01",
     FLASH_THROW: "vx_cs2_flash_01",
     SMOKE_THROW: "vx_cs2_smoke_01",
+    FREEZETIME_START: "vx_cs2_game_start_01",
+    BOMB_PLANTED: "vx_cs2_plant_01",
+    HALFTIME: "vx_cs2_half_01",
+    FIVE_KILL: "vx_cs2_ace_01",
   };
   for (const r of CS2_RULES) {
     if (haveRule.has(r.id)) continue;
@@ -215,7 +226,8 @@ export interface AppState {
   // bootstrap
   init: () => Promise<void>;
   // assets
-  importFiles: (files: { path: string; name: string; size: number }[]) => Promise<void>;
+  /** Import local audio files; resolves to the newly created assets (in order). */
+  importFiles: (files: { path: string; name: string; size: number }[]) => Promise<AudioAsset[]>;
   /** Show a video picker and import each selection as an asset whose audio track is extracted to a WAV. */
   importFromVideo: () => Promise<{ ok: number; failed: string[] }>;
   removeAsset: (id: string) => Promise<void>;
@@ -283,6 +295,7 @@ export const useApp = create<AppState>((set, get) => ({
   },
 
   importFiles: async (files) => {
+    const added: AudioAsset[] = [];
     for (const f of files) {
       const id = uuid();
       const meta = await bridge.readAudioMeta(f.path);
@@ -302,8 +315,10 @@ export const useApp = create<AppState>((set, get) => ({
         playCount: 0,
       };
       const saved = (await bridge.storePut("assets", asset as any)) as AudioAsset;
+      added.push(saved);
       set({ assets: [...get().assets, saved] });
     }
+    return added;
   },
 
   importFromVideo: async () => {

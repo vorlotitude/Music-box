@@ -208,6 +208,38 @@ export class GameController {
     this.adapter.triggerTestEvent(rawType);
   }
 
+  /**
+   * Play a library asset immediately from the floating soundboard. This is a
+   * direct user action: it bypasses rule matching and cooldowns, but still uses
+   * the master output routing and records playback history.
+   */
+  async playAssetNow(assetId: string): Promise<void> {
+    let asset = this.assets.find((a) => a.id === assetId);
+    if (!asset) {
+      // The controller cache is built at init; pick up assets imported since.
+      await this.reloadAssets();
+      asset = this.assets.find((a) => a.id === assetId);
+    }
+    const resolved = this.resolveAsset(assetId);
+    if (!asset || !resolved) {
+      this.log("audio", `Manual play failed: asset ${assetId} not found`);
+      this.notice("error", "Audio unavailable: the selected sound could not be found.");
+      return;
+    }
+    this.log("audio", `Manual play: ${resolved.title}`);
+    this.playingUrl = resolved.mediaUrl;
+    this.opts.onPlaying({ url: resolved.mediaUrl, title: resolved.title });
+    void this.audio.play([
+      {
+        action: { type: "PLAY_AUDIO", assetId: resolved.mediaUrl, volume: asset.volume },
+        priority: 100,
+        volumeOverride: asset.volume,
+        route: this.routeForSinks(this.renderSinks),
+      },
+    ]);
+    this.markPlayed(assetId, undefined, asset.volume);
+  }
+
   async reloadRules(): Promise<void> {
     const rules = (await this.bridgeImpl.storeAll("rules")) as unknown as Rule[];
     this.ruleEngine.setRules(rules);
@@ -320,7 +352,7 @@ export class GameController {
   }
 
   /** Record a recent-play entry and bump the asset's play stats (§14/§23). */
-  private markPlayed(assetId: string, rule: Rule, volume: number): void {
+  private markPlayed(assetId: string, rule: Rule | undefined, volume: number): void {
     const asset = this.assets.find((a) => a.id === assetId);
     const lastPlayedAt = Date.now();
     const playCount = (asset?.playCount ?? 0) + 1;
@@ -335,9 +367,9 @@ export class GameController {
     const entry: PlaybackHistoryEntry = {
       id: `${assetId}-${lastPlayedAt}`,
       assetId,
-      ruleId: rule.id,
-      event: rule.event,
-      game: rule.game,
+      ruleId: rule?.id,
+      event: rule?.event,
+      game: rule?.game,
       startedAt: lastPlayedAt,
       volume,
     };

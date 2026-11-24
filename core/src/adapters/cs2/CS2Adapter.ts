@@ -55,6 +55,7 @@ interface Cs2Payload {
     mode?: string;
     team_ct?: TeamScore;
     team_t?: TeamScore;
+    team_ct_side?: string;
   };
 }
 
@@ -80,6 +81,7 @@ export class CS2Adapter extends BaseGameAdapter {
     playerHealth?: number;
     mapRound?: number;
     mapPhase?: string;
+    mapTeamCtSide?: string;
     bomb?: string;
     roundLocked?: boolean;
     myScore?: number;
@@ -87,9 +89,13 @@ export class CS2Adapter extends BaseGameAdapter {
     killStreak?: number;
     lastKillTime?: number;
     /** Whether the loadout tracker has a persisted snapshot of last-seen weapons. */
-    prevWeapons?: Record<string, { name?: string; ammo_reserve?: number }>;
+    prevGrenades?: Record<string, number>;
     /** Edge-trigger guard so CLUTCH fires once per round (reset on freezetime). */
     clutchFired?: boolean;
+    /** Last seen player side, used to latch the halftime swap. */
+    playerTeam?: string;
+    /** Set once a halftime swap is seen so the second half isn't a new GAME_START. */
+    halftimeSeen?: boolean;
   } = {};
   private session: SessionSnapshot = {
     kills: 0, deaths: 0, assists: 0, wins: 0, losses: 0,
@@ -171,6 +177,24 @@ export class CS2Adapter extends BaseGameAdapter {
       }
     }
 
+    // Halftime detection: CS2 swaps the watched player's side at halftime and
+    // then goes intermission -> live, which otherwise looks exactly like a new
+    // match. Latch the swap so GAME_START is not re-emitted (the start sound
+    // would play again on the second half).
+    const playerTeam = player.team ?? "";
+    const phaseNow = payload.map?.phase ?? p.mapPhase ?? "";
+    const matchInProgress = phaseNow === "live" || phaseNow === "matchlive" || phaseNow === "intermission";
+    const teamsSwapped =
+      matchInProgress &&
+      (playerTeam === "CT" || playerTeam === "T") &&
+      (p.playerTeam === "CT" || p.playerTeam === "T") &&
+      playerTeam !== p.playerTeam;
+    if (teamsSwapped && !p.halftimeSeen) {
+      p.halftimeSeen = true;
+      events.push(this.make("HALFTIME"));
+    }
+    if (playerTeam === "CT" || playerTeam === "T") p.playerTeam = playerTeam;
+
     // Map / match transitions
     const mapPhase = payload.map?.phase;
     if (mapPhase && mapPhase !== p.mapPhase) {
@@ -178,7 +202,8 @@ export class CS2Adapter extends BaseGameAdapter {
         (mapPhase === "live" || mapPhase === "matchlive") &&
         p.mapPhase !== "live" &&
         p.mapPhase !== "matchlive" &&
-        p.mapPhase !== "gameover"
+        p.mapPhase !== "gameover" &&
+        !p.halftimeSeen
       ) {
         // Entering live play from a non-live phase = a new match started.
         this.resetSession();
@@ -187,6 +212,13 @@ export class CS2Adapter extends BaseGameAdapter {
       if (mapPhase === "gameover") {
         events.push(this.make("GAME_END"));
         this.session = { ...this.session, gamePhase: "gameover" };
+        p.playerTeam = "";
+        p.halftimeSeen = false;
+      }
+      if (mapPhase === "warmup") {
+        // A fresh warmup means a fresh match: forget the previous side swap.
+        p.playerTeam = "";
+        p.halftimeSeen = false;
       }
       p.mapPhase = mapPhase;
     }
@@ -197,6 +229,7 @@ export class CS2Adapter extends BaseGameAdapter {
       if (newPhase === "freezetime" && p.roundPhase !== "live" && p.roundPhase !== "bomb") {
         // New round beginning (brand new phase entering freezetime).
         events.push(this.make("ROUND_START"));
+        events.push(this.make("FREEZETIME_START"));
         this.session = { ...this.session, gamePhase: "freezetime" };
         // Re-arm round-outcome detection for the upcoming round.
         p.roundLocked = false;
@@ -215,6 +248,13 @@ export class CS2Adapter extends BaseGameAdapter {
       }
       p.roundPhase = newPhase;
     }
+
+    const ctSide = payload.map?.team_ct_side;
+    if (ctSide && p.mapTeamCtSide && ctSide !== p.mapTeamCtSide && !p.halftimeSeen) {
+      p.halftimeSeen = true;
+      events.push(this.make("HALFTIME"));
+    }
+    if (ctSide) p.mapTeamCtSide = ctSide;
 
     // Round outcome via win_team
     const winTeam = round.win_team;
@@ -251,6 +291,7 @@ export class CS2Adapter extends BaseGameAdapter {
       if (p.killStreak >= 3) {
         events.push(this.make("KILLSTREAK", { tier: p.killStreak }));
       }
+      if (p.killStreak === 5) events.push(this.make("FIVE_KILL"));
     }
     p.playerKills = kills;
 
@@ -292,29 +333,28 @@ export class CS2Adapter extends BaseGameAdapter {
     }
 
     // Detect grenade throws by ammo reserve decreasing (0 after throw).
-    // This is the only public signal in GSI when you actually throw a grenade.
+    // Tracking is keyed by weapon name, not by the `weapon_N` slot: dropping a
+    // weapon shifts every remaining weapon into a new slot, which used to look
+    // like a reserve drop and fired grenade sounds on weapon drops/reloads.
     const weapons = payload.player?.weapons;
-    if (weapons && typeof p.prevWeapons === "object" && p.prevWeapons != null) {
-      for (const [slot, wp] of Object.entries(weapons)) {
-        const prev = p.prevWeapons[slot];
-        if (!prev || !wp || typeof prev.ammo_reserve !== "number" || typeof wp.ammo_reserve !== "number") continue;
-        if (wp.ammo_reserve < prev.ammo_reserve) {
-          // throw confirmed; classify by name if possible
-          const name = (wp.name ?? "").toLowerCase();
-          if (name.includes("flash") || name.includes("bang")) {
-            events.push(this.make("FLASH_THROW"));
-          } else if (name.includes("smoke")) {
-            events.push(this.make("SMOKE_THROW"));
-          } else {
-            // molotov/he/greande still counts as a GRENADE_THROW
-            events.push(this.make("GRENADE_THROW"));
-          }
+    if (weapons) {
+      const grenades: Record<string, number> = {};
+      for (const wp of Object.values(weapons)) {
+        const name = wp?.name;
+        if (!name || typeof wp.ammo_reserve !== "number") continue;
+        if (!grenadeEventFor(name)) continue;
+        grenades[name] = wp.ammo_reserve;
+      }
+      const before = p.prevGrenades;
+      if (before) {
+        for (const [name, reserve] of Object.entries(grenades)) {
+          const prevReserve = before[name];
+          if (typeof prevReserve !== "number" || reserve >= prevReserve) continue;
+          const type = grenadeEventFor(name);
+          if (type) events.push(this.make(type));
         }
       }
-    }
-    if (weapons) {
-      // snapshot weapons for next comparison
-      p.prevWeapons = { ...weapons };
+      p.prevGrenades = grenades;
     }
 
     // Match point: our team is one round win away from winning the match.
@@ -359,7 +399,7 @@ export class CS2Adapter extends BaseGameAdapter {
     // GAME_START re-fire on every subsequent echo.
     Object.assign(this.prev, {
       winTeam: "", roundLocked: false, playerKills: 0, myScore: 0, matchPoint: false,
-      killStreak: 0, lastKillTime: undefined,
+      killStreak: 0, lastKillTime: undefined, halftimeSeen: false,
     });
   }
 
@@ -392,6 +432,23 @@ export class CS2Adapter extends BaseGameAdapter {
       context: { ...extra, session: { ...this.session } },
     };
   }
+}
+
+/** Map a CS2 weapon name to its throw event; null for non-grenade weapons. */
+function grenadeEventFor(name: string): GameEventType | null {
+  const n = name.toLowerCase();
+  if (n.includes("flash") || n.includes("bang")) return "FLASH_THROW";
+  if (n.includes("smoke")) return "SMOKE_THROW";
+  if (
+    n.includes("hegrenade") ||
+    n.includes("molotov") ||
+    n.includes("incgrenade") ||
+    n.includes("decoy") ||
+    n.includes("grenade")
+  ) {
+    return "GRENADE_THROW";
+  }
+  return null;
 }
 
 function normalizeTestType(type: string): GameEventType {

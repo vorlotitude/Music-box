@@ -26,6 +26,7 @@ import { NoticeHost } from "./components/NoticeHost";
 import { useApp } from "./state/useApp";
 import { useT } from "./i18n";
 import { setNavigator } from "./navBus";
+import { bridge } from "./bridge";
 
 const NAV = [
   { to: "/", label: "nav.home", icon: Home },
@@ -88,6 +89,14 @@ export function App() {
               <span>{t("nav.gsiBadge", { port: 3001 })}</span>
             </div>
           </ConnectionBadge>
+          <SoundboardBtn
+            type="button"
+            onClick={() => void bridge.openFloating()}
+            title={t("soundboard.openHint")}
+          >
+            <AudioLines size={15} />
+            <span>{t("soundboard.open")}</span>
+          </SoundboardBtn>
         </SidebarFooter>
       </Sidebar>
 
@@ -221,6 +230,16 @@ const ConnectionBadge = styled.div`
   div { display: flex; flex-direction: column; line-height: 1.2; }
   b { font-size: 13px; }
   span { font-size: 11px; color: ${({ theme }) => theme.textDim}; }
+`;
+
+const SoundboardBtn = styled.button`
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px 14px; border-radius: ${({ theme }) => theme.radiusSm};
+  background: ${({ theme }) => theme.bgElev2}; border: 1px solid ${({ theme }) => theme.border};
+  color: ${({ theme }) => theme.textSoft}; font-size: 12px; font-weight: 600;
+  transition: background .15s, color .15s, border-color .15s;
+  svg { color: ${({ theme }) => theme.accent}; }
+  &:hover { color: ${({ theme }) => theme.text}; border-color: ${({ theme }) => theme.accent}; }
 `;
 
 const Main = styled.main`
