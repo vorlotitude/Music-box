@@ -10,10 +10,37 @@ function payload(round: Record<string, unknown>, player?: Record<string, unknown
 }
 
 describe("CS2Adapter GSI parsing", () => {
-  it("emits ROUND_WIN when our team wins", () => {
+  it("emits ROUND_WIN when our team wins and we are the round MVP", () => {
     const adapter = new CS2Adapter();
-    const events = adapter.handlePayload(payload({ phase: "over", win_team: "CT" }));
+    adapter.handlePayload(payload({ phase: "live" }, { match_stats: { mvps: 4 } }));
+    const events = adapter.handlePayload(payload({ phase: "over", win_team: "CT" }, { match_stats: { mvps: 5 } }));
     expect(events.map((e) => e.type)).toContain("ROUND_WIN");
+  });
+
+  it("does not emit ROUND_WIN when another player is the round MVP", () => {
+    const adapter = new CS2Adapter();
+    adapter.handlePayload(payload({ phase: "live" }, { match_stats: { mvps: 4 } }));
+    const win = adapter.handlePayload(payload({ phase: "over", win_team: "CT" }, { match_stats: { mvps: 4 } }));
+    expect(win.map((e) => e.type)).not.toContain("ROUND_WIN");
+    const echo = adapter.handlePayload(payload({ phase: "over", win_team: "CT" }, { match_stats: { mvps: 4 } }));
+    expect(echo.map((e) => e.type)).not.toContain("ROUND_WIN");
+  });
+
+  it("delays ROUND_WIN until the MVP award arrives in a later payload", () => {
+    const adapter = new CS2Adapter();
+    adapter.handlePayload(payload({ phase: "live" }, { match_stats: { mvps: 4 } }));
+    const win = adapter.handlePayload(payload({ phase: "over", win_team: "CT" }, { match_stats: { mvps: 4 } }));
+    expect(win.map((e) => e.type)).not.toContain("ROUND_WIN");
+    const awarded = adapter.handlePayload(payload({ phase: "over", win_team: "CT" }, { match_stats: { mvps: 5 } }));
+    expect(awarded.map((e) => e.type)).toContain("ROUND_WIN");
+  });
+
+  it("drops a pending round win once the next round starts without an MVP award", () => {
+    const adapter = new CS2Adapter();
+    adapter.handlePayload(payload({ phase: "live", round: 1 }, { match_stats: { mvps: 4 } }));
+    adapter.handlePayload(payload({ phase: "over", win_team: "CT", round: 2 }, { match_stats: { mvps: 4 } }));
+    const next = adapter.handlePayload(payload({ phase: "freezetime", round: 2 }, { match_stats: { mvps: 4 } }));
+    expect(next.map((e) => e.type)).not.toContain("ROUND_WIN");
   });
 
   it("emits ROUND_LOSS when the opposing team wins", () => {
@@ -384,18 +411,18 @@ describe("CS2Adapter GSI parsing", () => {
 
   it("still emits ROUND_WIN for a non-final round", () => {
     const adapter = new CS2Adapter();
-    adapter.handlePayload(payload({ phase: "live", round: 1 }, { team: "CT" }, { phase: "live", round: 1, team_ct: { score: 0 }, team_t: { score: 0 } }));
+    adapter.handlePayload(payload({ phase: "live", round: 1 }, { team: "CT", match_stats: { mvps: 0 } }, { phase: "live", round: 1, team_ct: { score: 0 }, team_t: { score: 0 } }));
     const events = adapter.handlePayload(
-      payload({ phase: "over", win_team: "CT", round: 2 }, { team: "CT" }, { phase: "live", round: 2, team_ct: { score: 1 }, team_t: { score: 0 } }),
+      payload({ phase: "over", win_team: "CT", round: 2 }, { team: "CT", match_stats: { mvps: 1 } }, { phase: "live", round: 2, team_ct: { score: 1 }, team_t: { score: 0 } }),
     );
     expect(events.map((e) => e.type)).toContain("ROUND_WIN");
   });
 
   it("suppresses ROUND_WIN on the match-winning round", () => {
     const adapter = new CS2Adapter();
-    adapter.handlePayload(payload({ phase: "live", round: 12 }, { team: "CT" }, { phase: "live", round: 12, team_ct: { score: 12 }, team_t: { score: 10 } }));
+    adapter.handlePayload(payload({ phase: "live", round: 12 }, { team: "CT", match_stats: { mvps: 0 } }, { phase: "live", round: 12, team_ct: { score: 12 }, team_t: { score: 10 } }));
     const finalRound = adapter.handlePayload(
-      payload({ phase: "over", win_team: "CT", round: 13 }, { team: "CT" }, { phase: "live", round: 13, team_ct: { score: 13 }, team_t: { score: 10 } }),
+      payload({ phase: "over", win_team: "CT", round: 13 }, { team: "CT", match_stats: { mvps: 1 } }, { phase: "live", round: 13, team_ct: { score: 13 }, team_t: { score: 10 } }),
     );
     expect(finalRound.map((e) => e.type)).not.toContain("ROUND_WIN");
 
@@ -418,9 +445,9 @@ describe("CS2Adapter GSI parsing", () => {
 
   it("suppresses the round result when gameover arrives in the same payload", () => {
     const adapter = new CS2Adapter();
-    adapter.handlePayload(payload({ phase: "live", round: 1 }, { team: "CT" }, { phase: "live", round: 1 }));
+    adapter.handlePayload(payload({ phase: "live", round: 1 }, { team: "CT", match_stats: { mvps: 0 } }, { phase: "live", round: 1 }));
     const events = adapter.handlePayload(
-      payload({ phase: "over", win_team: "CT", round: 2 }, { team: "CT" }, { phase: "gameover", round: 2, team_ct: { score: 13 }, team_t: { score: 4 } }),
+      payload({ phase: "over", win_team: "CT", round: 2 }, { team: "CT", match_stats: { mvps: 1 } }, { phase: "gameover", round: 2, team_ct: { score: 13 }, team_t: { score: 4 } }),
     );
     const types = events.map((e) => e.type);
     expect(types).toContain("GAME_END");

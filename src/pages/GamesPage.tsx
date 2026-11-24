@@ -138,11 +138,11 @@ const CFG = `"Game Music Box"
         "player_id"          "1"
         "player_state"       "1"
         "player_weapons"     "1"
+        "player_match_stats" "1"
         "allplayers_id"      "1"
         "allplayers_state"   "1"
         "allplayers_weapons" "1"
         "allplayers_match_stats" "1"
-        "allplayers_position" "1"
         "allplayers_position" "1"
     }
 }`;

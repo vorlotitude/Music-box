@@ -106,11 +106,16 @@ function rule(opts: Partial<Rule> & Pick<Rule, "id" | "event" | "action">): Rule
   };
 }
 
-/** Drive a fresh round so the adapter emits a NEW ROUND_WIN each time. */
-function makeWin(adapter: CS2Adapter) {
-  adapter.handlePayload(payload({ phase: "freezetime" }));
-  adapter.handlePayload(payload({ phase: "live" }));
-  return adapter.handlePayload(payload({ phase: "over", win_team: "CT" }));
+/**
+ * Drive a fresh round so the adapter emits a NEW ROUND_WIN each time.
+ * ROUND_WIN is gated on being the round MVP, so the cumulative MVP counter
+ * must rise (mvpCount - 1 → mvpCount).
+ */
+function makeWin(adapter: CS2Adapter, mvpCount = 1) {
+  const before = { match_stats: { mvps: mvpCount - 1 } };
+  adapter.handlePayload(payload({ phase: "freezetime" }, before));
+  adapter.handlePayload(payload({ phase: "live" }, before));
+  return adapter.handlePayload(payload({ phase: "over", win_team: "CT" }, { match_stats: { mvps: mvpCount } }));
 }
 
 describe("Closed loop: CS2 State → Event → Rule → Audio", () => {
@@ -120,7 +125,8 @@ describe("Closed loop: CS2 State → Event → Rule → Audio", () => {
       rule({ id: "r_win", event: "ROUND_WIN", action: { type: "PLAY_AUDIO", assetId: "victory.mp3", volume: 0.8 } }),
     ]);
 
-    const events = adapter.handlePayload(payload({ phase: "over", win_team: "CT" }));
+    adapter.handlePayload(payload({ phase: "live" }, { match_stats: { mvps: 0 } }));
+    const events = adapter.handlePayload(payload({ phase: "over", win_team: "CT" }, { match_stats: { mvps: 1 } }));
     await publish(events);
 
     expect(events.map((e) => e.type)).toContain("ROUND_WIN");
@@ -144,7 +150,7 @@ describe("Closed loop: CS2 State → Event → Rule → Audio", () => {
       rule({ id: "r_low", event: "ROUND_WIN", action: { type: "PLAY_AUDIO", assetId: "quiet.wav" }, priority: 10 }),
       rule({ id: "r_high", event: "ROUND_WIN", action: { type: "PLAY_AUDIO", assetId: "epic.wav" }, priority: 100 }),
     ]);
-    await publish(adapter.handlePayload(payload({ phase: "over", win_team: "CT" })));
+    await publish(makeWin(adapter));
     // RuleEngine picks the highest-priority binding; AudioEngine plays that one.
     expect(backend.played.length).toBeGreaterThan(0);
     expect(backend.played[0].url).toBe("epic.wav");
@@ -159,7 +165,7 @@ describe("Closed loop: CS2 State → Event → Rule → Audio", () => {
     ]);
     const adapter = new CS2Adapter();
 
-    const first = adapter.handlePayload(payload({ phase: "over", win_team: "CT" }));
+    const first = makeWin(adapter);
     // The payload also emits GAME_START/ROUND_START; target the win event itself.
     const winEvt = first.find((e) => e.type === "ROUND_WIN")!;
     engine.dispatch(winEvt);
@@ -188,12 +194,12 @@ describe("Closed loop: CS2 State → Event → Rule → Audio", () => {
     ]);
 
     // Two consecutive wins → rule must stay silent (streak = 2).
-    await publish(makeWin(adapter));
-    await publish(makeWin(adapter));
+    await publish(makeWin(adapter, 1));
+    await publish(makeWin(adapter, 2));
     expect(backend.played.filter((p) => p.url === "streak.mp3").length).toBe(0);
 
     // Third consecutive win → streak = 3 → the emotional reaction plays.
-    await publish(makeWin(adapter));
+    await publish(makeWin(adapter, 3));
     expect(backend.played.filter((p) => p.url === "streak.mp3").length).toBe(1);
   });
 

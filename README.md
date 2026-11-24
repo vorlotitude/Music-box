@@ -204,6 +204,7 @@ with:
     "round"               "1"
     "player_state"        "1"
     "player_weapons"      "1"
+    "player_match_stats"  "1"
   }
 }
 ```

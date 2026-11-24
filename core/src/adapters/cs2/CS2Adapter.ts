@@ -47,6 +47,14 @@ interface Cs2Payload {
     };
     /** Current-held weapons; grenades carry an ammo_reserve that decrements on throw. */
     weapons?: Record<string, { name?: string; ammo_reserve?: number }>;
+    /** Cumulative match stats (needs `player_match_stats` in the GSI cfg). */
+    match_stats?: {
+      kills?: number;
+      assists?: number;
+      deaths?: number;
+      mvps?: number;
+      score?: number;
+    };
   };
   /** Every player in the lobby (optic: allplayers_state). Used to detect CLUTCH. */
   allplayers?: Record<string, { team?: string; state?: { health?: number } }>;
@@ -95,6 +103,10 @@ export class CS2Adapter extends BaseGameAdapter {
     lastKillTime?: number;
     /** Whether the loadout tracker has a persisted snapshot of last-seen weapons. */
     prevGrenades?: Record<string, number>;
+    /** Cumulative MVP count (player.match_stats.mvps); a rise marks us as round MVP. */
+    playerMvps?: number;
+    /** Our team won a round but the MVP award has not been observed yet. */
+    roundWinPending?: boolean;
     /** Edge-trigger guard so CLUTCH fires once per round (reset on freezetime). */
     clutchFired?: boolean;
     /** Last seen player side, used to latch the halftime swap. */
@@ -162,6 +174,19 @@ export class CS2Adapter extends BaseGameAdapter {
     const state = player.state ?? {};
     const p = this.prev;
 
+    // MVP detection: `player.match_stats.mvps` is cumulative. A rise means we
+    // were just named round MVP. ROUND_WIN is only played when this happens, so
+    // a pending win (award not received yet) is resolved on the next payloads
+    // before the next round starts.
+    const mvps = player.match_stats?.mvps;
+    let mvpRose =
+      typeof mvps === "number" && typeof p.playerMvps === "number" && mvps > p.playerMvps;
+    if (mvpRose && p.roundWinPending) {
+      p.roundWinPending = false;
+      events.push(this.make("ROUND_WIN"));
+      mvpRose = false;
+    }
+
     // CLUTCH detection: when we are the only surviving player on our team in a
     // live round (a "1vX" situation). Edge-triggered once per round via
     // `clutchFired`, which freezetime armed the next round. Uses only the
@@ -219,6 +244,8 @@ export class CS2Adapter extends BaseGameAdapter {
         this.session = { ...this.session, gamePhase: "gameover" };
         p.playerTeam = "";
         p.halftimeSeen = false;
+        // The final round only plays GAME_END; never resolve a pending win.
+        p.roundWinPending = false;
       }
       if (mapPhase === "warmup") {
         // A fresh warmup means a fresh match: forget the previous side swap.
@@ -244,6 +271,8 @@ export class CS2Adapter extends BaseGameAdapter {
         p.lastKillTime = undefined;
         p.playerKills = 0;
         p.playerKillHs = 0;
+        // A new round means last round's MVP was never awarded to us.
+        p.roundWinPending = false;
         // Re-arm CLUTCH edge-trigger for the upcoming round.
         p.clutchFired = false;
       }
@@ -282,7 +311,19 @@ export class CS2Adapter extends BaseGameAdapter {
         const matchOver =
           p.mapPhase === "gameover" ||
           (typeof winnerScore === "number" && winnerScore >= (this.opts.roundsToWin ?? 13));
-        if (!matchOver) events.push(this.make(won ? "ROUND_WIN" : "ROUND_LOSS"));
+        if (matchOver) {
+          // Final round: only GAME_END plays, never a round result.
+          p.roundWinPending = false;
+        } else if (!won) {
+          events.push(this.make("ROUND_LOSS"));
+        } else if (mvpRose) {
+          // The MVP counter rose in this same payload → we are the round MVP.
+          events.push(this.make("ROUND_WIN"));
+        } else {
+          // Wait for the MVP award; resolved by a later payload before the next
+          // round starts, otherwise the win stays silent.
+          p.roundWinPending = true;
+        }
       }
       p.winTeam = winTeam;
       p.roundLocked = true;
@@ -412,6 +453,8 @@ export class CS2Adapter extends BaseGameAdapter {
 
     // Match point: our team is one round win away from winning the match.
     this.trackMatchPoint(events, (player.team ?? "") as TeamId, payload.map);
+
+    if (typeof mvps === "number") p.playerMvps = mvps;
 
     this.state = "connected";
     // Avoid spamming connected on every echo; keep lastEventTimes meaningful.

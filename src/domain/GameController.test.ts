@@ -211,11 +211,20 @@ function boot(options?: { assetId?: string; rule?: Rule; onAssetPlayed?: (info: 
 }
 
 describe("GameController application layer: import → rule → event → play", () => {
-  /** A GSI payload that yields ROUND_WIN for a fresh round. */
+  /** A GSI payload that yields ROUND_WIN for a fresh round (we are the MVP). */
   function winPayload(): Record<string, unknown> {
     return {
       round: { phase: "over", win_team: "CT", bomb: "", round: 1 },
-      player: { team: "CT", state: { health: 100, round_kills: 0 } },
+      player: { team: "CT", state: { health: 100, round_kills: 0 }, match_stats: { mvps: 1 } },
+      map: { phase: "live", round: 1 },
+    };
+  }
+
+  /** Baseline MVP counter so the next win can be recognised as ours. */
+  function mvpBaselinePayload(): Record<string, unknown> {
+    return {
+      round: { phase: "live", win_team: "", bomb: "", round: 1 },
+      player: { team: "CT", state: { health: 100, round_kills: 0 }, match_stats: { mvps: 0 } },
       map: { phase: "live", round: 1 },
     };
   }
@@ -226,6 +235,7 @@ describe("GameController application layer: import → rule → event → play",
     });
     await controller.init();
 
+    bridge.emitPayload(mvpBaselinePayload());
     bridge.emitPayload(winPayload());
     await Promise.resolve();
     await Promise.resolve();
@@ -391,6 +401,7 @@ describe("GameController application layer: import → rule → event → play",
     // reloadAssets won't find "gone.wav" in the store → no cached URL → rule
     // matches but resolves no asset → logs "no playable audio" AND surfaces an
     // "audio unavailable" notice to the UI (§26).
+    bridge.emitPayload(mvpBaselinePayload());
     bridge.emitPayload(winPayload());
     await Promise.resolve();
     await Promise.resolve();
