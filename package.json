@@ -83,6 +83,11 @@
     "directories": {
       "output": "release"
     },
+    "files": [
+      "dist/**/*",
+      "package.json",
+      "!**/*.map"
+    ],
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true

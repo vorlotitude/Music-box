@@ -150,7 +150,7 @@ export function registerIpcHandlers(deps: IpcDeps): void {
   // bare basename to prevent path traversal.
   handle("gmb:audio:save-extracted", async (_e, fileName: string, bytes: ArrayBuffer | Uint8Array) => {
     const safe = path.basename(fileName).replace(/[^a-zA-Z0-9._-]/g, "_");
-    const dir = path.join(store.getPath(), "audio");
+    const dir = path.join(path.dirname(store.getPath()), "audio");
     fs.mkdirSync(dir, { recursive: true });
     const out = path.join(dir, safe);
     fs.writeFileSync(out, Buffer.from(bytes as ArrayBuffer));

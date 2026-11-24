@@ -65,6 +65,7 @@ export function RulesPage() {
   const saveBox = useApp((s) => s.saveBox);
   const importFiles = useApp((s) => s.importFiles);
   const importFromVideo = useApp((s) => s.importFromVideo);
+  const pushNotice = useApp((s) => s.pushNotice);
 
   const boxId = params.get("box") ?? boxes[0]?.id ?? "";
   const box = boxes.find((b) => b.id === boxId);
@@ -140,9 +141,13 @@ export function RulesPage() {
   const importVideoInto = async (event: GameEventType) => {
     const before = new Set(useApp.getState().assets.map((a) => a.id));
     const res = await importFromVideo();
+    if (res.failed.length) {
+      pushNotice({ kind: "error", text: t("library.videoImportFail", { names: res.failed.join(", ") }) });
+    }
     if (!res.ok) return;
     const added = useApp.getState().assets.filter((a) => !before.has(a.id)).map((a) => a.id);
     await patchEvent(event, { ids: [...trackIds(ruleByEvent.get(event)), ...added] });
+    pushNotice({ kind: "info", text: t("library.videoImportOk", { n: res.ok }) });
   };
 
   const move = (event: GameEventType, from: number, to: number) => {
