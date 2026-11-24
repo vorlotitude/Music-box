@@ -22,6 +22,11 @@ export type GameEventType =
   | "PLAYER_DEATH"
   | "PLAYER_ASSIST"
   | "HEADSHOT_KILL"
+  | "ROUND_KILL_1"
+  | "ROUND_KILL_2"
+  | "ROUND_KILL_3"
+  | "ROUND_KILL_4"
+  | "ROUND_KILL_5"
   | "CLUTCH"
   | "MVP"
   // Ability / utility
@@ -99,6 +104,11 @@ export const GAME_EVENT_TYPES: GameEventType[] = [
   "PLAYER_DEATH",
   "PLAYER_ASSIST",
   "HEADSHOT_KILL",
+  "ROUND_KILL_1",
+  "ROUND_KILL_2",
+  "ROUND_KILL_3",
+  "ROUND_KILL_4",
+  "ROUND_KILL_5",
   "CLUTCH",
   "MVP",
   "GRENADE_THROW",

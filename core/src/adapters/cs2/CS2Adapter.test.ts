@@ -54,6 +54,52 @@ describe("CS2Adapter GSI parsing", () => {
     expect(events.map((e) => e.type)).toContain("PLAYER_KILL");
   });
 
+  it("emits per-round kill slots 1..5, capping at 5", () => {
+    const adapter = new CS2Adapter();
+    adapter.handlePayload(payload({ phase: "live" }, { state: { health: 100, round_kills: 0, round_killhs: 0 } }));
+    const seen: string[][] = [];
+    for (let k = 1; k <= 6; k++) {
+      const ev = adapter.handlePayload(
+        payload({ phase: "live" }, { state: { health: 100, round_kills: k, round_killhs: 0 } }),
+      );
+      seen.push(ev.filter((e) => e.type.startsWith("ROUND_KILL_")).map((e) => e.type));
+    }
+    expect(seen).toEqual([
+      ["ROUND_KILL_1"],
+      ["ROUND_KILL_2"],
+      ["ROUND_KILL_3"],
+      ["ROUND_KILL_4"],
+      ["ROUND_KILL_5"],
+      ["ROUND_KILL_5"],
+    ]);
+  });
+
+  it("treats a rising round_killhs as a headshot and skips the round-kill slots", () => {
+    const adapter = new CS2Adapter();
+    adapter.handlePayload(payload({ phase: "live" }, { state: { health: 100, round_kills: 0, round_killhs: 0 } }));
+    const events = adapter.handlePayload(
+      payload({ phase: "live" }, { state: { health: 100, round_kills: 1, round_killhs: 1 } }),
+    );
+    const types = events.map((e) => e.type);
+    expect(types).toContain("HEADSHOT_KILL");
+    expect(types).not.toContain("PLAYER_KILL");
+    expect(types.some((t) => t.startsWith("ROUND_KILL_"))).toBe(false);
+  });
+
+  it("restarts kill numbering from 1 in the next round", () => {
+    const adapter = new CS2Adapter();
+    adapter.handlePayload(payload({ phase: "live", round: 1 }, { state: { health: 100, round_kills: 0, round_killhs: 0 } }));
+    adapter.handlePayload(payload({ phase: "live", round: 1 }, { state: { health: 100, round_kills: 3, round_killhs: 0 } }));
+    adapter.handlePayload(payload({ phase: "over", round: 2 }, { state: { health: 100, round_kills: 3, round_killhs: 0 } }));
+    adapter.handlePayload(payload({ phase: "freezetime", round: 2 }, { state: { health: 100, round_kills: 0, round_killhs: 0 } }));
+    const events = adapter.handlePayload(
+      payload({ phase: "live", round: 2 }, { state: { health: 100, round_kills: 1, round_killhs: 0 } }),
+    );
+    const types = events.map((e) => e.type);
+    expect(types).toContain("ROUND_KILL_1");
+    expect(types).not.toContain("ROUND_KILL_2");
+  });
+
   it("emits MULTIKILL / KILLSTREAK on consecutive quick kills", () => {
     const adapter = new CS2Adapter();
     adapter.configure({ killStreakWindowMs: 10_000 });

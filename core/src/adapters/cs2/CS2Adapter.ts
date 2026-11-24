@@ -40,6 +40,7 @@ interface Cs2Payload {
     state?: {
       health?: number;
       round_kills?: number;
+      round_killhs?: number;
       round_totalkills?: number;
       kill?: number;
       death?: number;
@@ -78,6 +79,10 @@ export class CS2Adapter extends BaseGameAdapter {
     roundPhase?: string;
     winTeam?: string;
     playerKills?: number;
+    /** Headshot kills accumulated in the current round (GSI round_killhs). */
+    playerKillHs?: number;
+    /** Last seen round number, used to restart per-round kill slots. */
+    roundNo?: number;
     playerHealth?: number;
     mapRound?: number;
     mapPhase?: string;
@@ -234,9 +239,11 @@ export class CS2Adapter extends BaseGameAdapter {
         // Re-arm round-outcome detection for the upcoming round.
         p.roundLocked = false;
         p.winTeam = "";
-        // A fresh round resets the current kill streak.
+        // A fresh round resets the current kill streak and per-round kill count.
         p.killStreak = 0;
         p.lastKillTime = undefined;
+        p.playerKills = 0;
+        p.playerKillHs = 0;
         // Re-arm CLUTCH edge-trigger for the upcoming round.
         p.clutchFired = false;
       }
@@ -269,10 +276,43 @@ export class CS2Adapter extends BaseGameAdapter {
       p.roundLocked = true;
     }
 
-    // Kill detection: round_kills increased
+    // Kill detection: round_kills increased (GSI reports the watched player's
+    // own stats, so only our kills count).
+    // Restart the round kill numbering when GSI reports a new round number,
+    // even if we never observed the freezetime/over transition.
+    const roundNo = round.round;
+    if (typeof roundNo === "number" && typeof p.roundNo === "number" && roundNo !== p.roundNo) {
+      p.playerKills = 0;
+      p.playerKillHs = 0;
+      p.killStreak = 0;
+      p.lastKillTime = undefined;
+    }
+    if (typeof roundNo === "number") p.roundNo = roundNo;
     const kills = state.round_kills ?? 0;
+    if (typeof p.playerKills === "number" && kills < p.playerKills) {
+      // The round counter went backwards without a visible round bump — treat
+      // it as a fresh round so numbering restarts from 1.
+      p.playerKills = 0;
+      p.playerKillHs = 0;
+    }
     if (typeof p.playerKills === "number" && kills > p.playerKills) {
-      events.push(this.make("PLAYER_KILL"));
+      const prevHs = p.playerKillHs ?? 0;
+      const hs = state.round_killhs ?? prevHs;
+      const newKills = kills - p.playerKills;
+      const newHs = Math.max(0, hs - prevHs);
+      // A single freshly-added headshot is reported as HEADSHOT_KILL only, so
+      // the 1..5 round-kill sounds stay silent for it.
+      const headshot = newKills === 1 && newHs > 0;
+      if (!headshot) {
+        // Per-round kill slots: 1..4 exact, 5 covers the 5th kill and beyond.
+        for (let n = p.playerKills + 1; n <= kills; n += 1) {
+          const tier = Math.min(n, 5);
+          events.push(this.make(`ROUND_KILL_${tier}` as GameEventType, { roundKills: n }));
+        }
+      }
+      events.push(
+        this.make(headshot ? "HEADSHOT_KILL" : "PLAYER_KILL", { roundKills: kills, headshot }),
+      );
       this.session = {
         ...this.session,
         kills: this.session.kills + (kills - p.playerKills),
@@ -294,6 +334,7 @@ export class CS2Adapter extends BaseGameAdapter {
       if (p.killStreak === 5) events.push(this.make("FIVE_KILL"));
     }
     p.playerKills = kills;
+    p.playerKillHs = state.round_killhs ?? p.playerKillHs ?? 0;
 
     // Death detection: health dropped to 0 from >0
     const health = typeof state.health === "number" ? state.health : p.playerHealth;
@@ -398,7 +439,7 @@ export class CS2Adapter extends BaseGameAdapter {
     // reference to this.prev, so swapping the object would orphan it and make
     // GAME_START re-fire on every subsequent echo.
     Object.assign(this.prev, {
-      winTeam: "", roundLocked: false, playerKills: 0, myScore: 0, matchPoint: false,
+      winTeam: "", roundLocked: false, playerKills: 0, playerKillHs: 0, myScore: 0, matchPoint: false,
       killStreak: 0, lastKillTime: undefined, halftimeSeen: false,
     });
   }

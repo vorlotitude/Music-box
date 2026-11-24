@@ -17,6 +17,8 @@ const EVENT_LABELS: Record<GameEventType, string> = {
   ROUND_WIN: "回合胜利", ROUND_LOSS: "回合失败",
   PLAYER_KILL: "击杀", PLAYER_DEATH: "阵亡", PLAYER_ASSIST: "助攻",
   HEADSHOT_KILL: "爆头击杀", CLUTCH: "残局翻盘", MVP: "MVP",
+  ROUND_KILL_1: "第 1 杀", ROUND_KILL_2: "第 2 杀", ROUND_KILL_3: "第 3 杀",
+  ROUND_KILL_4: "第 4 杀", ROUND_KILL_5: "第 5 杀",
   GRENADE_THROW: "投掷手雷", FLASH_THROW: "投掷闪光弹", SMOKE_THROW: "投掷烟雾弹",
   BOMB_PLANTED: "成功下包", BOMB_DEFUSED: "成功拆包", MATCH_POINT: "赛点",
   LOW_HP: "低血量", KILLSTREAK: "连续击杀", MULTIKILL: "短时间多杀", FIVE_KILL: "五杀",
@@ -29,7 +31,7 @@ const EVENT_GROUPS: { key: string; events: GameEventType[] }[] = [
   { key: "rules.gRound", events: ["ROUND_START", "FREEZETIME_START", "BOMB_PLANTED", "BOMB_DEFUSED"] },
   {
     key: "rules.gPerformance",
-    events: ["PLAYER_KILL", "HEADSHOT_KILL", "PLAYER_DEATH", "PLAYER_ASSIST", "CLUTCH", "MVP", "FIVE_KILL", "KILLSTREAK", "MULTIKILL", "LOW_HP"],
+    events: ["PLAYER_KILL", "HEADSHOT_KILL", "ROUND_KILL_1", "ROUND_KILL_2", "ROUND_KILL_3", "ROUND_KILL_4", "ROUND_KILL_5", "PLAYER_DEATH", "PLAYER_ASSIST", "CLUTCH", "MVP", "FIVE_KILL", "KILLSTREAK", "MULTIKILL", "LOW_HP"],
   },
   { key: "rules.gUtility", events: ["GRENADE_THROW", "FLASH_THROW", "SMOKE_THROW"] },
 ];
