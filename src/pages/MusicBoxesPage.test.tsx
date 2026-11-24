@@ -52,11 +52,11 @@ describe("MusicBoxesPage", () => {
     useApp.setState({ boxes: [], rules: [], assets: [] });
   });
 
-  it("lists each box with its rule count and active status", () => {
+  it("lists each box with its track summary and active status", () => {
     seed();
     renderPage();
     expect(screen.getByText("Chaotic Victory")).toBeInTheDocument();
-    expect(screen.getByText(/1 rules · 1 active/)).toBeInTheDocument();
+    expect(screen.getByText(/1 tracks · 0 min/)).toBeInTheDocument();
     expect(screen.getByText("ACTIVE")).toBeInTheDocument();
   });
 

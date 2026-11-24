@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import styled from "styled-components";
-import { Plus, Trash2, Copy, Settings2, Box as BoxIcon, Download, Upload, Sparkles, X } from "lucide-react";
+import { Plus, Trash2, Copy, Settings2, Box as BoxIcon, Download, Upload, Sparkles, X, Play } from "lucide-react";
 import { useApp } from "../state/useApp";
+import { controllerRef } from "../state/AppProvider";
 import { PageHeader, Title, Subtitle, Button, Grid, Card, Pill, Muted, Row } from "../components/ui";
 import { useT } from "../i18n";
 import { v4 as uuid } from "uuid";
@@ -20,7 +21,44 @@ export function MusicBoxesPage() {
   const removeBox = useApp((s) => s.removeBox);
   const exportBox = useApp((s) => s.exportBox);
   const importBoxFromFile = useApp((s) => s.importBoxFromFile);
+  const pushNotice = useApp((s) => s.pushNotice);
   const navigate = useNavigate();
+  const [gameFilter, setGameFilter] = useState("all");
+  const games = Array.from(new Set(boxes.map((b) => b.game).filter(Boolean)));
+  const visibleBoxes = gameFilter === "all" ? boxes : boxes.filter((b) => b.game === gameFilter);
+
+  /** Unique bound tracks and their total length, for the card summary line. */
+  const statsOf = (b: MusicBox) => {
+    const ids = new Set<string>();
+    for (const id of b.rules ?? []) {
+      const rule = rules.find((r) => r.id === id);
+      if (!rule) continue;
+      const action = rule.action;
+      const list = action.type === "PLAY_AUDIO" ? [action.assetId] : action.assetIds ?? [];
+      list.forEach((assetId) => { if (assetId) ids.add(assetId); });
+    }
+    const seconds = [...ids].reduce(
+      (sum, id) => sum + (assets.find((a) => a.id === id)?.duration ?? 0),
+      0,
+    );
+    return { tracks: ids.size, minutes: Math.round(seconds / 60) };
+  };
+
+  /** Quick preview: play the first track bound anywhere in this box. */
+  const previewBox = (b: MusicBox) => {
+    for (const id of b.rules ?? []) {
+      const rule = rules.find((r) => r.id === id);
+      if (!rule) continue;
+      const action = rule.action;
+      const list = action.type === "PLAY_AUDIO" ? [action.assetId] : action.assetIds ?? [];
+      const assetId = list.find(Boolean);
+      if (assetId) {
+        void controllerRef.current?.playAssetNow(assetId);
+        return;
+      }
+    }
+    pushNotice({ kind: "info", text: t("boxes.noAudio") });
+  };
 
   // §22 AI Music Box Generator — config-layer box suggestions from a prompt.
   const [aiOpen, setAiOpen] = useState(false);
@@ -102,6 +140,14 @@ export function MusicBoxesPage() {
           <Subtitle>{t("boxes.subtitle")}</Subtitle>
         </div>
         <Row>
+          <GameSelect
+            value={gameFilter}
+            onChange={(e) => setGameFilter(e.target.value)}
+            aria-label={t("boxes.filter")}
+          >
+            <option value="all">{t("boxes.allGames")}</option>
+            {games.map((g) => <option key={g} value={g}>{g.toUpperCase()}</option>)}
+          </GameSelect>
           <Button variant="ghost" onClick={importBoxFromFile}><Upload />{t("boxes.import")}</Button>
           <Button variant="ghost" onClick={() => setAiOpen(true)}><Sparkles />{t("boxes.aiGenerate")}</Button>
           <Button onClick={createBox}><Plus />{t("boxes.new")}</Button>
@@ -113,24 +159,32 @@ export function MusicBoxesPage() {
           <Muted>{t("boxes.empty")}</Muted>
         </Card>
       ) : (
-        <Grid>
-          {boxes.map((b) => (
-            <BoxCard key={b.id}>
-              <BoxHead>
-                <BoxIcon size={16} />
-                <PosLabel>{b.enabled ? t("boxes.active") : t("boxes.off")}</PosLabel>
-              </BoxHead>
-              <BoxTitle>{b.name}</BoxTitle>
-              <BoxDesc>{b.description || t("boxes.noDescription")}</BoxDesc>
-              <RuleCount>{t("boxes.stats", { rules: b.rules.length, active: b.rules.filter((id) => rules.find((r) => r.id === id)?.enabled).length })}</RuleCount>
-              <Actions>
-                <Button variant="ghost" onClick={() => navigate(`/rules?box=${b.id}`)}><Settings2 />{t("boxes.edit")}</Button>
-                <Button variant="ghost" onClick={() => duplicate(b)}><Copy />{t("boxes.copy")}</Button>
-                <Button variant="ghost" onClick={() => exportBox(b.id)}><Download />{t("boxes.export")}</Button>
-                <Button variant="danger" onClick={() => onDelete(b)}><Trash2 />{t("boxes.delete")}</Button>
-              </Actions>
-            </BoxCard>
-          ))}
+        <Grid cols={2}>
+          {visibleBoxes.map((b) => {
+            const stats = statsOf(b);
+            return (
+              <BoxCard key={b.id} data-testid={`box-card-${b.id}`}>
+                <BoxHead>
+                  <BoxIcon size={16} />
+                  <PosLabel tone={b.enabled ? "ok" : "dim"}>
+                    {b.enabled ? t("boxes.active") : t("boxes.off")}
+                  </PosLabel>
+                </BoxHead>
+                <BoxTitle>{b.name}</BoxTitle>
+                <BoxStats>{t("boxes.statsTracks", { tracks: stats.tracks, minutes: stats.minutes })}</BoxStats>
+                <Actions>
+                  <Button variant="ghost" onClick={() => previewBox(b)}><Play />{t("boxes.play")}</Button>
+                  <Button variant="ghost" onClick={() => navigate(`/rules?box=${b.id}`)}><Settings2 />{t("boxes.edit")}</Button>
+                  <Button variant="ghost" onClick={() => duplicate(b)}><Copy />{t("boxes.copy")}</Button>
+                  <Button variant="ghost" onClick={() => exportBox(b.id)}><Download />{t("boxes.export")}</Button>
+                  <Button variant="danger" onClick={() => onDelete(b)}><Trash2 />{t("boxes.delete")}</Button>
+                </Actions>
+                <BoxFoot>
+                  {t("boxes.gameLabel", { game: b.game ? b.game.toUpperCase() : t("boxes.allGames") })}
+                </BoxFoot>
+              </BoxCard>
+            );
+          })}
         </Grid>
       )}
       <Note style={{ margin: "18px 20px 12px" }}>{t("boxes.tip")}</Note>
@@ -190,13 +244,23 @@ const BoxHead = styled.div`
   display: flex; align-items: center; justify-content: space-between; color: ${({ theme }) => theme.accent};
 `;
 
-const PosLabel = styled(Pill).attrs({ tone: "accent" })``;
+const PosLabel = styled(Pill)``;
 
 const BoxTitle = styled.h3`font-size: 19px; font-weight: 800;`;
 
-const BoxDesc = styled.p`color: ${({ theme }) => theme.textSoft}; font-size: 13px; min-height: 36px;`;
+const BoxStats = styled(Muted)`font-size: 12px;`;
 
-const RuleCount = styled(Muted)`font-size: 12px;`;
+const BoxFoot = styled.div`
+  font-size: 11px; color: ${({ theme }) => theme.textDim};
+  border-top: 1px solid ${({ theme }) => theme.borderSoft}; padding-top: 9px;
+`;
+
+const GameSelect = styled.select`
+  background: ${({ theme }) => theme.bgElev2}; color: ${({ theme }) => theme.text};
+  border: 1px solid ${({ theme }) => theme.border}; border-radius: ${({ theme }) => theme.radiusSm};
+  padding: 9px 12px; font-size: 13px; outline: none;
+  &:focus { border-color: ${({ theme }) => theme.accent}; }
+`;
 
 const Actions = styled.div`display: flex; gap: 8px; margin-top: 6px; flex-wrap: wrap;`;
 const Note = styled(Muted)`font-size: 12px; display: block;`;

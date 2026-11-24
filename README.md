@@ -43,6 +43,50 @@ You are not playing the music — **the game is scoring your screen.**
 
 ---
 
+## 项目简介（中文）
+
+Game Music Box（游戏音乐盒）是一款 Windows 桌面应用：通过 CS2 官方
+Game State Integration（GSI）读取对局事件，把回合胜利、回合失败、投掷物、
+击杀等事件映射到自己的音乐盒，自动播放本地音频。应用只在本机运行，不上传
+数据、不读取游戏内存、不修改游戏客户端。
+
+### 环境要求
+
+- Windows 10 / 11
+- Node.js 18 / 20 / 22（推荐 20）
+- CS2（可选；配置 GSI 后启用自动触发）
+
+### 安装与运行
+
+```bash
+npm install          # 安装依赖（首次会下载 Electron）
+npm run dev:app      # 编译主进程并启动应用（使用已构建的界面）
+```
+
+修改界面后需要重新构建 renderer：
+
+```bash
+npm run build:renderer
+```
+
+生产构建（安装包 / 免安装目录，输出到 `release/`）：
+
+```bash
+npm run build
+npm run build:dir
+```
+
+### 测试与检查
+
+```bash
+npm test             # 单元与集成测试
+npm run typecheck    # 严格 TypeScript 检查
+```
+
+CS2 的 GSI 配置文件安装方法见下方 “Enabling CS2 GSI”。
+
+---
+
 ## Quick Start (development)
 
 Requirements: **Node.js 18/20/22**, npm.
