@@ -43,6 +43,54 @@ describe("CS2Adapter GSI parsing", () => {
     expect(next.map((e) => e.type)).not.toContain("ROUND_WIN");
   });
 
+  it("ignores the spectated teammate's kills after we die", () => {
+    const adapter = new CS2Adapter();
+    // Freezetime latches our own steamid.
+    adapter.handlePayload(payload({ phase: "freezetime", round: 1 }, { steamid: "me", match_stats: { mvps: 3 } }));
+    adapter.handlePayload(payload({ phase: "live", round: 1 }, { steamid: "me", state: { health: 100, round_kills: 0 } }));
+    // We die; GSI then reports the teammate we start spectating.
+    adapter.handlePayload(payload({ phase: "live", round: 1 }, { steamid: "me", state: { health: 0, round_kills: 0 } }));
+    const mate = adapter.handlePayload(
+      payload(
+        { phase: "live", round: 1 },
+        { steamid: "mate", state: { health: 100, round_kills: 3, round_killhs: 0 } },
+      ),
+    );
+    const types = mate.map((e) => e.type);
+    expect(types).not.toContain("PLAYER_KILL");
+    expect(types).not.toContain("MULTIKILL");
+    expect(types.some((t) => t.startsWith("ROUND_KILL_"))).toBe(false);
+  });
+
+  it("does not emit ROUND_WIN when a spectated teammate is the round MVP", () => {
+    const adapter = new CS2Adapter();
+    adapter.handlePayload(payload({ phase: "freezetime", round: 1 }, { steamid: "me", match_stats: { mvps: 3 } }));
+    adapter.handlePayload(payload({ phase: "live", round: 1 }, { steamid: "me", state: { health: 100, round_kills: 1 } }));
+    adapter.handlePayload(payload({ phase: "live", round: 1 }, { steamid: "me", state: { health: 0, round_kills: 1 } }));
+    // Team wins the round; the spectated teammate is awarded the MVP.
+    const win = adapter.handlePayload(
+      payload({ phase: "over", win_team: "CT", round: 2 }, { steamid: "mate", state: { health: 100, round_kills: 1 }, match_stats: { mvps: 3 } }),
+    );
+    expect(win.map((e) => e.type)).not.toContain("ROUND_WIN");
+    const award = adapter.handlePayload(
+      payload({ phase: "over", win_team: "CT", round: 2 }, { steamid: "mate", state: { health: 100, round_kills: 1 }, match_stats: { mvps: 4 } }),
+    );
+    expect(award.map((e) => e.type)).not.toContain("ROUND_WIN");
+  });
+
+  it("resumes self-only events after respawning in the next round", () => {
+    const adapter = new CS2Adapter();
+    adapter.handlePayload(payload({ phase: "freezetime", round: 1 }, { steamid: "me", match_stats: { mvps: 3 } }));
+    adapter.handlePayload(payload({ phase: "live", round: 1 }, { steamid: "me", state: { health: 0, round_kills: 0 } }));
+    adapter.handlePayload(payload({ phase: "live", round: 1 }, { steamid: "mate", state: { health: 100, round_kills: 3 } }));
+    // Respawn: freezetime reports us again, so self-only events work again.
+    adapter.handlePayload(payload({ phase: "freezetime", round: 2 }, { steamid: "me", state: { health: 100, round_kills: 0 } }));
+    const kill = adapter.handlePayload(
+      payload({ phase: "live", round: 2 }, { steamid: "me", state: { health: 100, round_kills: 1, round_killhs: 0 } }),
+    );
+    expect(kill.map((e) => e.type)).toContain("PLAYER_KILL");
+  });
+
   it("emits ROUND_LOSS when the opposing team wins", () => {
     const adapter = new CS2Adapter();
     const events = adapter.handlePayload(payload({ phase: "over", win_team: "T" }));

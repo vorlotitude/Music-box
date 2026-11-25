@@ -36,6 +36,8 @@ interface Cs2Payload {
   };
   player?: {
     team?: string;
+    /** Own steamid (needs `player_id` in the GSI cfg); identifies the watched player. */
+    steamid?: string;
     activity?: string;
     state?: {
       health?: number;
@@ -107,6 +109,8 @@ export class CS2Adapter extends BaseGameAdapter {
     playerMvps?: number;
     /** Our team won a round but the MVP award has not been observed yet. */
     roundWinPending?: boolean;
+    /** Our own steamid, latched at moments where the watched player can only be us. */
+    selfSteamid?: string;
     /** Edge-trigger guard so CLUTCH fires once per round (reset on freezetime). */
     clutchFired?: boolean;
     /** Last seen player side, used to latch the halftime swap. */
@@ -174,13 +178,38 @@ export class CS2Adapter extends BaseGameAdapter {
     const state = player.state ?? {};
     const p = this.prev;
 
+    // Identity gate: GSI always reports the *watched* player. After we die we
+    // spectate a teammate, so `player` becomes that teammate — its kills, MVP
+    // and health must not count as ours (that made ROUND_WIN play right after
+    // a teammate's in-game MVP music). Latch our own steamid at moments where
+    // the watched player can only be us, then ignore self-only signals when a
+    // different steamid shows up. Without `player_id` in the GSI cfg there is
+    // no steamid at all, and we keep the old behaviour (isSelf = true).
+    if (
+      player.steamid &&
+      (round.phase === "freezetime" ||
+        payload.map?.phase === "warmup" ||
+        player.activity === "menu")
+    ) {
+      p.selfSteamid = player.steamid;
+    }
+    const isSelf = !p.selfSteamid || !player.steamid || player.steamid === p.selfSteamid;
+
+    // A new round started: last round's MVP award arrived too late, and the
+    // in-game MVP music has already played — drop the pending win instead of
+    // playing our own music a second time during freezetime.
+    if (round.phase === "freezetime") p.roundWinPending = false;
+
     // MVP detection: `player.match_stats.mvps` is cumulative. A rise means we
     // were just named round MVP. ROUND_WIN is only played when this happens, so
     // a pending win (award not received yet) is resolved on the next payloads
     // before the next round starts.
     const mvps = player.match_stats?.mvps;
     let mvpRose =
-      typeof mvps === "number" && typeof p.playerMvps === "number" && mvps > p.playerMvps;
+      isSelf &&
+      typeof mvps === "number" &&
+      typeof p.playerMvps === "number" &&
+      mvps > p.playerMvps;
     if (mvpRose && p.roundWinPending) {
       p.roundWinPending = false;
       events.push(this.make("ROUND_WIN"));
@@ -192,7 +221,7 @@ export class CS2Adapter extends BaseGameAdapter {
     // `clutchFired`, which freezetime armed the next round. Uses only the
     // opt-in `allplayers_state` GSI optic — no memory reads, no injection.
     const allPlayers = payload.allplayers;
-    if (allPlayers && (round.phase === "live" || round.phase === "bomb")) {
+    if (allPlayers && isSelf && (round.phase === "live" || round.phase === "bomb")) {
       const ourTeam = (player.team || "CT") as TeamId;
       let aliveOnTeam = 0;
       for (const ap of Object.values(allPlayers)) {
@@ -342,13 +371,13 @@ export class CS2Adapter extends BaseGameAdapter {
     }
     if (typeof roundNo === "number") p.roundNo = roundNo;
     const kills = state.round_kills ?? 0;
-    if (typeof p.playerKills === "number" && kills < p.playerKills) {
+    if (isSelf && typeof p.playerKills === "number" && kills < p.playerKills) {
       // The round counter went backwards without a visible round bump — treat
       // it as a fresh round so numbering restarts from 1.
       p.playerKills = 0;
       p.playerKillHs = 0;
     }
-    if (typeof p.playerKills === "number" && kills > p.playerKills) {
+    if (isSelf && typeof p.playerKills === "number" && kills > p.playerKills) {
       const prevHs = p.playerKillHs ?? 0;
       const hs = state.round_killhs ?? prevHs;
       const newKills = kills - p.playerKills;
@@ -386,12 +415,15 @@ export class CS2Adapter extends BaseGameAdapter {
       }
       if (p.killStreak === 5) events.push(this.make("FIVE_KILL"));
     }
-    p.playerKills = kills;
-    p.playerKillHs = state.round_killhs ?? p.playerKillHs ?? 0;
+    if (isSelf) {
+      p.playerKills = kills;
+      p.playerKillHs = state.round_killhs ?? p.playerKillHs ?? 0;
+    }
 
-    // Death detection: health dropped to 0 from >0
+    // Death detection: health dropped to 0 from >0. Only meaningful while the
+    // watched player is us (a spectated teammate dying is not our death).
     const health = typeof state.health === "number" ? state.health : p.playerHealth;
-    if (typeof health === "number") {
+    if (isSelf && typeof health === "number") {
       if (typeof p.playerHealth === "number") {
         if (p.playerHealth > 0 && health <= 0) {
           events.push(this.make("PLAYER_DEATH"));
@@ -415,8 +447,8 @@ export class CS2Adapter extends BaseGameAdapter {
         events.push(this.make("LOW_HP", { health }));
       }
       this.session.health = health;
+      p.playerHealth = health;
     }
-    p.playerHealth = health;
 
     // Bomb objective
     const bomb = round.bomb;
@@ -431,7 +463,7 @@ export class CS2Adapter extends BaseGameAdapter {
     // weapon shifts every remaining weapon into a new slot, which used to look
     // like a reserve drop and fired grenade sounds on weapon drops/reloads.
     const weapons = payload.player?.weapons;
-    if (weapons) {
+    if (isSelf && weapons) {
       const grenades: Record<string, number> = {};
       for (const wp of Object.values(weapons)) {
         const name = wp?.name;
@@ -454,7 +486,7 @@ export class CS2Adapter extends BaseGameAdapter {
     // Match point: our team is one round win away from winning the match.
     this.trackMatchPoint(events, (player.team ?? "") as TeamId, payload.map);
 
-    if (typeof mvps === "number") p.playerMvps = mvps;
+    if (isSelf && typeof mvps === "number") p.playerMvps = mvps;
 
     this.state = "connected";
     // Avoid spamming connected on every echo; keep lastEventTimes meaningful.
