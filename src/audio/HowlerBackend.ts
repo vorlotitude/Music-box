@@ -49,7 +49,15 @@ interface Target {
   howl: Howl;
   /** The primary target owns onEnded and is the source of isPlaying/progress. */
   primary: boolean;
+  /** Per-sink gain: the virtual-mic path (teammates) runs quieter. */
+  gain: number;
 }
+
+/**
+ * 队友听到的音量系数：虚拟麦克风（VOICE_CHAT）路径在你听到的音量基础上再降低 50%。
+ * 只作用于 CABLE 输出，你自己的扬声器输出不受影响。
+ */
+export const TEAMMATE_VOLUME_SCALE = 0.5;
 
 export class HowlerBackend implements AudioBackend {
   private handles = new Map<string, Target[]>();
@@ -84,7 +92,7 @@ export class HowlerBackend implements AudioBackend {
 
     if (sinks.includes("SPEAKER")) {
       const h = this.makeHowl(url, volume, false, null, onEndedOnce);
-      if (h) targets.push({ howl: h, primary: true });
+      if (h) targets.push({ howl: h, primary: true, gain: 1 });
     }
     if (sinks.includes("VOICE_CHAT") && cableSinkId) {
       // Selecting a non-default output device requires a transient user
@@ -95,9 +103,9 @@ export class HowlerBackend implements AudioBackend {
       } catch {
         /* best-effort */
       }
-      const h = this.makeHowl(url, volume, true, cableSinkId, onEndedOnce);
+      const h = this.makeHowl(url, volume * TEAMMATE_VOLUME_SCALE, true, cableSinkId, onEndedOnce);
       if (h) {
-        targets.push({ howl: h, primary: false });
+        targets.push({ howl: h, primary: false, gain: TEAMMATE_VOLUME_SCALE });
       } else {
         console.log("[gmb-routing] VOICE_CHAT howl construction FAILED");
       }
@@ -116,18 +124,16 @@ export class HowlerBackend implements AudioBackend {
   }
 
   setVolume(handleId: string, volume: number): void {
-    for (const t of this.handles.get(handleId) ?? []) t.howl.volume(volume);
+    for (const t of this.handles.get(handleId) ?? []) t.howl.volume(volume * t.gain);
   }
 
   async fade(handleId: string, targetVolume: number, fadeMs: number): Promise<void> {
     const targets = this.handles.get(handleId);
     if (!targets || targets.length === 0) return;
     return new Promise((resolve) => {
-      const primary = targets.find((t) => t.primary) ?? targets[0];
-      const cur = primary.howl.volume();
       for (const t of targets) {
-        t.howl.volume(cur);
-        t.howl.fade(cur, targetVolume, fadeMs);
+        const cur = t.howl.volume();
+        t.howl.fade(cur, targetVolume * t.gain, fadeMs);
       }
       setTimeout(resolve, fadeMs);
     });
