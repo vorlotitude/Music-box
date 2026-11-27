@@ -57,10 +57,10 @@ export interface GameControllerOptions {
 let seq = 0;
 
 /**
- * 游戏内播放音乐盒音效时的音量系数：在设定音量基础上降低 30%。
+ * 游戏内播放音乐盒音效时的音量系数：在设定音量基础上累计降低 65%（0.7 × 0.5）。
  * 规则触发与试听共用该系数，保证试听与实际游戏中听到的音量一致。
  */
-export const IN_GAME_MUSIC_SCALE = 0.7;
+export const IN_GAME_MUSIC_SCALE = 0.35;
 
 export class GameController {
   readonly adapter = new CS2Adapter();
