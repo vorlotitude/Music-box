@@ -214,11 +214,12 @@ export class HowlerBackend implements AudioBackend {
         onplay: () => console.log(`[gmb-routing] howl PLAY html5=${html5}`),
         onend: onEnd,
       });
-      if (html5 && sinkId) this.applySink(howl, sinkId);
       howl.play();
-      // The <audio> node for html5 mode can materialize after play(); retry the
-      // sink wiring so the CABLE redirect reliably applies.
-      if (html5 && sinkId) {
+      // The <audio> node for html5 mode materializes on play(); wire the CABLE
+      // redirect right after. Retry only when the node is not available yet —
+      // a duplicate setSinkId on the same element aborts the pending switch
+      // (AbortError) and makes the first moments of the track glitch.
+      if (html5 && sinkId && !this.applySink(howl, sinkId)) {
         window.setTimeout(() => this.applySink(howl, sinkId), 0);
       }
       return howl;
@@ -227,24 +228,29 @@ export class HowlerBackend implements AudioBackend {
     }
   }
 
-  /** Route an html5 Howl's underlying audio element to a specific output device. */
-  private applySink(howl: Howl, sinkId: string): void {
+  /**
+   * Route an html5 Howl's underlying audio element to a specific output device.
+   * Returns true when setSinkId was actually invoked (no retry needed).
+   */
+  private applySink(howl: Howl, sinkId: string): boolean {
     const node = (howl as unknown as { _sounds?: Array<{ _node?: HTMLMediaElement }> })
       ._sounds?.[0]?._node;
     console.log(`[gmb-routing] applySink: node=${node ? "FOUND" : "null"} sinkId=${(sinkId || "").slice(0, 18)}`);
-    if (node && typeof node.setSinkId === "function") {
-      try {
-        const p = node.setSinkId(sinkId) as unknown as Promise<void>;
-        void p.then(
-          () => console.log("[gmb-routing] setSinkId RESOLVED (ok)"),
-          (err: Error) =>
-            console.log(`[gmb-routing] setSinkId REJECTED: ${err?.name || err?.message || err}`),
-        );
-      } catch (err) {
-        console.log(`[gmb-routing] setSinkId THREW: ${(err as Error)?.message}`);
-      }
-    } else {
+    if (!node || typeof node.setSinkId !== "function") {
       console.log(`[gmb-routing] setSinkId SKIPPED: node=${!!node} fn=${typeof (node as any)?.setSinkId}`);
+      return false;
+    }
+    try {
+      const p = node.setSinkId(sinkId) as unknown as Promise<void>;
+      void p.then(
+        () => console.log("[gmb-routing] setSinkId RESOLVED (ok)"),
+        (err: Error) =>
+          console.log(`[gmb-routing] setSinkId REJECTED: ${err?.name || err?.message || err}`),
+      );
+      return true;
+    } catch (err) {
+      console.log(`[gmb-routing] setSinkId THREW: ${(err as Error)?.message}`);
+      return false;
     }
   }
 
