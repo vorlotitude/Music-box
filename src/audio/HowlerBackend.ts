@@ -54,10 +54,10 @@ interface Target {
 }
 
 /**
- * 队友听到的音量系数：虚拟麦克风（VOICE_CHAT）路径在你听到的音量基础上再降低 50%。
+ * 队友听到的音量系数：虚拟麦克风（VOICE_CHAT）路径在你听到的音量基础上累计降低 62.5%（0.5 × 0.75）。
  * 只作用于 CABLE 输出，你自己的扬声器输出不受影响。
  */
-export const TEAMMATE_VOLUME_SCALE = 0.5;
+export const TEAMMATE_VOLUME_SCALE = 0.375;
 
 export class HowlerBackend implements AudioBackend {
   private handles = new Map<string, Target[]>();
