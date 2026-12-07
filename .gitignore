@@ -42,7 +42,7 @@ verify-remote.js
 *.mp4
 
 # Local hand-in folder / one-off build outputs / scratch dirs
-submission/
+/submission/
 release-*/
 .build-temp/
 .workbuddy/
