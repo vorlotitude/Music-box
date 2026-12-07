@@ -4,6 +4,7 @@ import { Music2, Play, Square, Volume2, X } from "lucide-react";
 import type { AudioAsset } from "@core/library/AudioAsset";
 import { bridge } from "../bridge";
 import { translate, type LangCode } from "../i18n";
+import { LiquidButton } from "../components/liquid";
 
 /**
  * Compact always-on-top soundboard rendered in its own frameless window
@@ -112,8 +113,13 @@ const Wrap = styled.div`
   height: 100%;
   display: flex;
   flex-direction: column;
-  background: ${({ theme }) => theme.bg};
-  box-shadow: inset 0 0 0 1px ${({ theme }) => theme.border};
+  background:
+    radial-gradient(120% 80% at 50% -12%, rgba(255,255,255,0.10), transparent 62%),
+    rgba(7, 10, 20, 0.46);
+  backdrop-filter: ${({ theme }) => theme.blur};
+  -webkit-backdrop-filter: ${({ theme }) => theme.blur};
+  border-radius: 18px;
+  box-shadow: inset 0 0 0 1px ${({ theme }) => theme.glassBorder}, inset 0 1px 0 ${({ theme }) => theme.glassHi};
   overflow: hidden;
 `;
 
@@ -123,11 +129,11 @@ const Header = styled.header`
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 0 8px 0 12px;
-  height: 42px;
+  padding: 0 8px 0 14px;
+  height: 44px;
   flex: 0 0 auto;
-  background: ${({ theme }) => theme.bgElev};
-  border-bottom: 1px solid ${({ theme }) => theme.border};
+  background: linear-gradient(180deg, rgba(255,255,255,0.05), rgba(255,255,255,0.012));
+  border-bottom: 1px solid ${({ theme }) => theme.borderSoft};
 `;
 
 const Brand = styled.div`
@@ -150,8 +156,9 @@ const Brand = styled.div`
 const Count = styled.span`
   font-size: 10px;
   font-weight: 700;
-  color: ${({ theme }) => theme.textDim};
-  background: ${({ theme }) => theme.bgElev2};
+  color: ${({ theme }) => theme.accent};
+  background: rgba(125,242,197,0.12);
+  border: 1px solid rgba(125,242,197,0.35);
   border-radius: 99px;
   padding: 1px 7px;
 `;
@@ -163,16 +170,10 @@ const Actions = styled.div`
   gap: 4px;
 `;
 
-const IconBtn = styled.button`
-  width: 26px;
-  height: 26px;
-  border-radius: 7px;
-  border: none;
-  background: transparent;
+const IconBtn = styled(LiquidButton).attrs({ variant: "glass", size: "xs", shape: "circle" })`
   color: ${({ theme }) => theme.textSoft};
-  display: grid;
-  place-items: center;
-  &:hover { background: ${({ theme }) => theme.bgElev2}; color: ${({ theme }) => theme.text}; }
+  svg { width: 13px; height: 13px; }
+  &:hover:not(:disabled) { color: ${({ theme }) => theme.text}; }
 `;
 
 const List = styled.div`
@@ -185,27 +186,37 @@ const List = styled.div`
   gap: 2px;
 `;
 
-const Row = styled.button<{ $active: boolean }>`
-  display: flex;
-  align-items: center;
-  gap: 9px;
+const Row = styled(LiquidButton).attrs<{ $active: boolean }>({ variant: "glass", size: "sm" })`
   width: 100%;
-  padding: 8px 10px;
-  border-radius: ${({ theme }) => theme.radiusSm};
-  border: 1px solid ${({ $active, theme }) => ($active ? theme.accent : "transparent")};
-  background: ${({ $active, theme }) => ($active ? "rgba(155,108,255,0.16)" : "transparent")};
-  color: ${({ $active, theme }) => ($active ? theme.text : theme.textSoft)};
+  height: 42px;
+  border-radius: 12px;
+  justify-content: flex-start;
+  padding: 0 10px;
+  gap: 9px;
   text-align: left;
-  transition: background .12s, color .12s, border-color .12s;
-  &:hover { background: ${({ theme }) => theme.bgElev2}; color: ${({ theme }) => theme.text}; }
+  > span { flex: 1; width: 100%; justify-content: flex-start; gap: 9px; }
+  ${({ $active }) =>
+    $active
+      ? "border-color: rgba(125,242,197,0.55); box-shadow: inset 0 1px 0 rgba(255,255,255,0.5), inset 0 0 20px rgba(125,242,197,0.18), 0 0 22px rgba(125,242,197,0.20);"
+      : ""}
   .icon {
     flex: 0 0 auto;
     display: grid;
     place-items: center;
     color: ${({ $active, theme }) => ($active ? theme.accent : theme.textDim)};
   }
-  .title { flex: 1; min-width: 0; font-size: 12px; font-weight: 500; }
-  .dur { flex: 0 0 auto; font-size: 10px; color: ${({ theme }) => theme.textDim}; }
+  .title {
+    flex: 1;
+    min-width: 0;
+    font-size: 12px;
+    font-weight: 600;
+    color: ${({ $active, theme }) => ($active ? theme.text : theme.textSoft)};
+  }
+  .dur {
+    font-size: 10px;
+    font-variant-numeric: tabular-nums;
+    color: ${({ theme }) => theme.textDim};
+  }
 `;
 
 const Empty = styled.div`
@@ -218,10 +229,10 @@ const Empty = styled.div`
 
 const Footer = styled.footer`
   flex: 0 0 auto;
-  padding: 7px 12px;
+  padding: 7px 14px;
   font-size: 10px;
   letter-spacing: 0.02em;
   color: ${({ theme }) => theme.textDim};
-  background: ${({ theme }) => theme.bgElev};
+  background: linear-gradient(180deg, rgba(255,255,255,0.05), rgba(255,255,255,0.02));
   border-top: 1px solid ${({ theme }) => theme.borderSoft};
 `;

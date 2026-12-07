@@ -53,10 +53,23 @@ const en: Dict = {
   "home.devSubtitle": "Manually trigger events to test your rules end-to-end",
   "home.testPrefix": "TEST {label}",
   "home.logTitle": "REAL-TIME EVENT LOG",
-  "home.logEmpty": "No events yet. Start CS2 with GSI enabled, or hit a TEST button.",
+  "home.logEmpty": "No events yet. Start your game with GSI enabled, or hit a TEST button.",
   "home.currentEvent": "CURRENT EVENT",
   "home.noEvent": "Waiting…",
   "home.reaction": "REACTION",
+  "home.winRate": "WIN RATE",
+  "home.rounds": "ROUNDS",
+  "home.kd": "K / D",
+  "home.streak": "WIN STREAK",
+
+  // hero — dashboard headline
+  "home.heroKicker": "REACTIVE SOUNDTRACK · LIVE",
+  "home.heroTitle1": "EVERY ROUND,",
+  "home.heroTitle2": "SCORED",
+  "home.heroSub":
+    "Kills, wins, clutches — each event is routed through your music box and answered with sound, in real time.",
+  "home.ctaBoxes": "Music boxes",
+  "home.ctaRules": "Event rules",
 
   // library
   "library.title": "Library",
@@ -424,7 +437,19 @@ const zh: Dict = {
   "home.devSubtitle": "手动触发事件，端到端测试你的规则",
   "home.testPrefix": "测试 {label}",
   "home.logTitle": "实时事件日志",
-  "home.logEmpty": "还没有事件。开启 GSI 启动 CS2，或点击一个测试按钮。",
+  "home.logEmpty": "还没有事件。启动游戏并开启 GSI，或点击一个测试按钮。",
+  "home.winRate": "胜率",
+  "home.rounds": "回合",
+  "home.kd": "K / D",
+  "home.streak": "连胜",
+
+  // hero — 首页标题
+  "home.heroKicker": "实时配乐 · LIVE",
+  "home.heroTitle1": "每个回合",
+  "home.heroTitle2": "都有配乐",
+  "home.heroSub": "击杀、获胜、翻盘 —— 每个事件都会被路由进你的音乐盒，实时变成声音。",
+  "home.ctaBoxes": "音乐盒",
+  "home.ctaRules": "事件规则",
 
   // library
   "library.title": "音乐库",

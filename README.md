@@ -132,7 +132,7 @@ npm run test:watch
 npm run typecheck    # strict TS check of renderer + core + electron
 ```
 
-Status: **220 tests passing** — unit tests (event / rule / audio engines, CS2
+Status: **247 tests passing** — unit tests (event / rule / audio engines, CS2
 adapter incl. GAME_START/END, MATCH_POINT, edge-triggered LOW_HP, MULTIKILL /
 KILLSTREAK streak detection, GRENADE_THROW / FLASH_THROW / SMOKE_THROW throw
 detection from weapon ammo-reserve drops, and CLUTCH from the opt-in

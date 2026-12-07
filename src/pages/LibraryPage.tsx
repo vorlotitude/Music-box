@@ -5,7 +5,8 @@ import { useApp } from "../state/useApp";
 import { bridge } from "../bridge";
 import { controllerRef } from "../state/AppProvider";
 import { IN_GAME_MUSIC_SCALE } from "../domain/GameController";
-import { PageHeader, Title, Subtitle, Card, Button, Row, Muted } from "../components/ui";
+import { PageHeader, Title, Subtitle, Card, Button, Row, Muted, type ButtonProps } from "../components/ui";
+import { LiquidButton } from "../components/liquid";
 import { LicenseBadge } from "../components/LicenseBadge";
 import { useT } from "../i18n";
 import type { AudioAsset, AssetCategory } from "@core/library/AudioAsset";
@@ -369,13 +370,13 @@ const SortSelect = styled.select`
   padding: 8px 11px; font-size: 12px; font-weight: 600; outline: none; cursor: pointer;
 `;
 
-const Chip = styled.button<{ active?: boolean }>`
-  padding: 6px 13px; border-radius: 99px; font-size: 12px; font-weight: 600;
-  background: ${({ theme, active }) => (active ? theme.accent : theme.bgElev2)};
-  color: ${({ theme, active }) => (active ? "#fff" : theme.textSoft)};
-  border: 1px solid ${({ theme, active }) => (active ? theme.accent : theme.border)};
-  transition: all .15s;
-`;
+/** Filter chip: liquid glass, mint-tinted when it is the active filter. */
+function Chip({
+  active,
+  ...rest
+}: { active?: boolean } & Omit<ButtonProps, "variant" | "size">) {
+  return <LiquidButton variant={active ? "primary" : "glass"} size="sm" {...rest} />;
+}
 
 const Table = styled.table`
   width: 100%; border-collapse: collapse; font-size: 13px;
@@ -398,24 +399,22 @@ const StatLine = styled.div`
   font-size: 11px; font-weight: 400; color: ${({ theme }) => theme.textDim}; margin-top: 2px;
 `;
 
-const PlayBtn = styled.button`
-  width: 28px; height: 28px; border-radius: 50%; border: 1px solid ${({ theme }) => theme.border};
-  background: ${({ theme }) => theme.bgElev2}; color: ${({ theme }) => theme.accent};
-  display: grid; place-items: center; transition: all .15s;
-  &:hover { background: ${({ theme }) => theme.accent}; color: #fff; }
+const PlayBtn = styled(LiquidButton).attrs({ variant: "primary", size: "xs", shape: "circle" })`
+  svg { width: 12px; height: 12px; }
 `;
 
-const StarBtn = styled.button<{ $active: boolean }>`
-  background: none; border: none; padding: 4px; display: grid; place-items: center; cursor: pointer;
+const StarBtn = styled(LiquidButton).attrs<{ $active: boolean }>({ variant: "glass", size: "xs", shape: "circle" })`
   color: ${({ theme, $active }) => ($active ? theme.accentWarm : theme.textDim)};
-  opacity: ${({ $active }) => ($active ? 1 : 0.5)};
-  transition: all .15s;
-  &:hover { opacity: 1; transform: scale(1.15); }
+  opacity: ${({ $active }) => ($active ? 1 : 0.55)};
+  svg { width: 13px; height: 13px; }
+  &:hover:not(:disabled) { opacity: 1; color: ${({ theme, $active }) => ($active ? theme.accentWarm : theme.text)}; }
 `;
 
-const IconBtn = styled.button<{ danger?: boolean }>`
-  background: none; border: none; color: ${({ theme, danger }) => (danger ? theme.danger : theme.textDim)};
-  opacity: .6; transition: opacity .15s; &:hover { opacity: 1; }
+const IconBtn = styled(LiquidButton).attrs<{ danger?: boolean }>({ variant: "glass", size: "xs", shape: "circle" })`
+  color: ${({ theme, danger }) => (danger ? theme.danger : theme.textDim)};
+  opacity: .7;
+  svg { width: 13px; height: 13px; }
+  &:hover:not(:disabled) { opacity: 1; color: ${({ theme, danger }) => (danger ? theme.danger : theme.text)}; }
 `;
 
 const Tags = styled.div`display: flex; gap: 4px; flex-wrap: wrap;`;
@@ -436,9 +435,10 @@ const ModalContent = styled(Card)`
   width: min(620px, 92vw); max-height: 84vh; overflow: auto;
 `;
 const ModalHeader = styled.div`display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;`;
-const CloseBtn = styled.button`
-  background: none; border: none; color: ${({ theme }) => theme.textDim}; cursor: pointer; padding: 4px;
-  &:hover { color: ${({ theme }) => theme.text}; }
+const CloseBtn = styled(LiquidButton).attrs({ variant: "glass", size: "xs", shape: "circle" })`
+  color: ${({ theme }) => theme.textDim};
+  svg { width: 13px; height: 13px; }
+  &:hover:not(:disabled) { color: ${({ theme }) => theme.text}; }
 `;
 const ModalBody = styled.div`margin-top: 16px;`;
 const RowGrid = styled.div`display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px;`;

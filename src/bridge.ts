@@ -76,7 +76,7 @@ declare global {
 function memoryStore(): Pick<GmBridge, "storeAll" | "storeGet" | "storePut" | "storeRemove" | "storeClear"> {
   const data = new Map<string, Record<string, unknown>>();
   return {
-    storeAll: async (c) => [...((data.get(c) ?? {}) as any).values()] as unknown[],
+    storeAll: async (c) => [...Object.values((data.get(c) ?? {}) as Record<string, unknown>)] as unknown[],
     storeGet: async (c, id) => (data.get(c) as any)?.[id],
     storePut: async (c, doc) => {
       const col = data.get(c) ?? {};

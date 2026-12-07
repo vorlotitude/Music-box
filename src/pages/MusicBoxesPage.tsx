@@ -5,6 +5,7 @@ import { Plus, Trash2, Copy, Settings2, Box as BoxIcon, Download, Upload, Sparkl
 import { useApp } from "../state/useApp";
 import { controllerRef } from "../state/AppProvider";
 import { PageHeader, Title, Subtitle, Button, Grid, Card, Pill, Muted, Row } from "../components/ui";
+import { LiquidButton } from "../components/liquid";
 import { useT } from "../i18n";
 import { v4 as uuid } from "uuid";
 import type { MusicBox, Rule } from "@core/rules/Rule";
@@ -197,7 +198,7 @@ export function MusicBoxesPage() {
                 <AiTitle><Sparkles size={15} /> {t("boxes.aiTitle")}</AiTitle>
                 <AiSub>{t("boxes.aiSubtitle")}</AiSub>
               </div>
-              <button className="x" onClick={() => setAiOpen(false)}><X size={15} /></button>
+              <CloseBtn aria-label="close" onClick={() => setAiOpen(false)}><X size={15} /></CloseBtn>
             </AiHead>
             <AiBody>
               <PromptInput
@@ -275,7 +276,11 @@ const ModalCard = styled(Card)`
 const AiHead = styled.div`
   display: flex; align-items: flex-start; justify-content: space-between;
   padding: 16px 18px; border-bottom: 1px solid ${({ theme }) => theme.border};
-  .x { background: none; border: none; color: ${({ theme }) => theme.textSoft}; cursor: pointer; padding: 4px; }
+`;
+
+const CloseBtn = styled(LiquidButton).attrs({ variant: "glass", size: "xs", shape: "circle" })`
+  color: ${({ theme }) => theme.textSoft};
+  svg { width: 13px; height: 13px; }
 `;
 const AiTitle = styled.div`display: flex; align-items: center; gap: 8px; font-weight: 800; color: ${({ theme }) => theme.accent};`;
 const AiSub = styled(Muted)`font-size: 12px; margin-top: 4px; max-width: 380px;`;

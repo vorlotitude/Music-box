@@ -28,9 +28,9 @@ export function AudioPage() {
   const playing = useApp((s) => s.playing);
 
   const buses = [
-    { key: "music", labelKey: "audio.musicBus", v: settings.musicVolume, accent: "#9b6cff" },
-    { key: "sfx", labelKey: "audio.sfxBus", v: settings.sfxVolume, accent: "#ff8b5c" },
-    { key: "voice", labelKey: "audio.voiceBus", v: settings.voiceVolume, accent: "#2ce08a" },
+    { key: "music", labelKey: "audio.musicBus", v: settings.musicVolume, accent: "#7df2c5" },
+    { key: "sfx", labelKey: "audio.sfxBus", v: settings.sfxVolume, accent: "#ffa26b" },
+    { key: "voice", labelKey: "audio.voiceBus", v: settings.voiceVolume, accent: "#5ef29b" },
   ] as const;
 
   const setOutput = (k: OutputTarget) => saveSettings({ outputTarget: k });

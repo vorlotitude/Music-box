@@ -32,7 +32,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
-    "lint": "eslint . --ext ts,tsx --report-unused-disable-directives --max-warnings 0"
+    "lint": "eslint . --ext ts,tsx --report-unused-disable-directives --max-warnings 0",
+    "stamp:icon": "node build/stamp-icon.js"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",
@@ -94,7 +95,8 @@
     },
     "win": {
       "target": "nsis",
-      "publisherName": "Game Music Box"
+      "publisherName": "Game Music Box",
+      "icon": "build/icon.ico"
     }
   }
 }

@@ -41,6 +41,14 @@ verify-remote.js
 .screenshots/
 *.mp4
 
+# Local hand-in folder / one-off build outputs / scratch dirs
+submission/
+release-*/
+.build-temp/
+.workbuddy/
+.trae-html-share-packages/
+ai-latest-trends-briefing/
+
 # Personal progress notes / handover docs
 Game Music Box 项目进度*.md
 Game Music Box 交接文档*.md

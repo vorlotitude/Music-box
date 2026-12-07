@@ -4,6 +4,7 @@ import { useApp } from "../state/useApp";
 import { controllerRef } from "../state/AppProvider";
 import { PageHeader, Title, Subtitle, Card, Muted } from "../components/ui";
 import { useT, LANGUAGES } from "../i18n";
+import { LiquidButton } from "../components/liquid";
 
 export function SettingsPage() {
   const settings = useApp((s) => s.settings);
@@ -192,12 +193,21 @@ const H = styled.h3`font-size: 15px; margin-bottom: 14px; color: ${({ theme }) =
 const FieldRow = styled.div`
   display: flex; align-items: center; justify-content: space-between; gap: 16px;
   padding: 10px 0; border-bottom: 1px solid ${({ theme }) => theme.borderSoft};
-  div { display: flex; flex-direction: column; gap: 2px; }
+  > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
   b { font-size: 13px; }
-  span { font-size: 11px; color: ${({ theme }) => theme.textDim}; }
-  input[type="range"] { width: 140px; accent-color: ${({ theme }) => theme.accent}; }
-  input[type="checkbox"] { width: 17px; height: 17px; accent-color: ${({ theme }) => theme.accent}; }
-  input[type="number"] { width: 80px; background: ${({ theme }) => theme.bgElev2}; color: ${({ theme }) => theme.text}; border: 1px solid ${({ theme }) => theme.border}; border-radius: 8px; padding: 6px 8px; }
+  span { font-size: 11px; line-height: 1.45; color: ${({ theme }) => theme.textDim}; }
+  input[type="range"] { width: 140px; flex: 0 0 auto; accent-color: ${({ theme }) => theme.accent}; }
+  input[type="checkbox"] { width: 17px; height: 17px; flex: 0 0 auto; accent-color: ${({ theme }) => theme.accent}; }
+  input[type="number"] { width: 80px; flex: 0 0 auto; background: rgba(5,8,16,0.55); color: ${({ theme }) => theme.text}; border: 1px solid ${({ theme }) => theme.border}; border-radius: 8px; padding: 6px 8px; }
+  input[type="password"],
+  input[type="text"] {
+    width: 132px; flex: 0 0 auto;
+    background: rgba(5,8,16,0.55); color: ${({ theme }) => theme.text};
+    border: 1px solid ${({ theme }) => theme.border}; border-radius: 8px; padding: 7px 9px;
+    font-size: 12px; outline: none;
+    &:focus { border-color: ${({ theme }) => theme.accent}; }
+    &::placeholder { color: ${({ theme }) => theme.textDim}; font-size: 11px; }
+  }
 `;
 const StyledSelect = styled.select`
   min-width: 120px; background: ${({ theme }) => theme.bgElev2}; color: ${({ theme }) => theme.text};
@@ -205,10 +215,8 @@ const StyledSelect = styled.select`
   &:focus { outline: none; border-color: ${({ theme }) => theme.accent}; }
 `;
 const ApplyBtnRow = styled.div`margin-top: 12px; display: flex; justify-content: flex-end;`;
-const MiniBtn = styled.button`
-  background: ${({ theme }) => theme.bgElev2}; color: ${({ theme }) => theme.textSoft};
-  border: 1px solid ${({ theme }) => theme.border}; border-radius: 9px; padding: 8px 14px; font-size: 12px;
-  &:hover { color: ${({ theme }) => theme.text}; }
+const MiniBtn = styled(LiquidButton).attrs({ variant: "glass", size: "xs" })`
+  font-size: 11.5px;
 `;
 const PillNote = styled(Muted)`font-size: 12px; display: block;`;
 const KbdList = styled.ul`

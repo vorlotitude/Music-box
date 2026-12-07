@@ -5,6 +5,7 @@ import { Music2, Gamepad2, FolderOpen, Package, Check, Sparkles } from "lucide-r
 import { useApp } from "../state/useApp";
 import { useT } from "../i18n";
 import { bridge } from "../bridge";
+import { LiquidButton } from "../components/liquid";
 import { v4 as uuid } from "uuid";
 import type { MusicBox } from "@core/rules/Rule";
 
@@ -130,59 +131,85 @@ export function OnboardingPage() {
 }
 const Wrap = styled.div`
   height: 100vh; display: grid; place-items: center;
-  background: radial-gradient(1200px 600px at 50% -10%, ${({ theme }) => theme.bgElev2}, ${({ theme }) => theme.bg});
+  padding: 24px;
 `;
 const Card = styled.div`
-  width: min(560px, 92vw); padding: 40px 44px 36px; border-radius: 20px;
-  background: ${({ theme }) => theme.bgElev}; border: 1px solid ${({ theme }) => theme.border};
-  box-shadow: 0 24px 60px rgba(0,0,0,.45);
+  position: relative;
+  width: min(560px, 92vw); padding: 40px 44px 36px; border-radius: 26px;
+  background:
+    radial-gradient(130% 80% at 50% -18%, rgba(255,255,255,0.11), transparent 60%),
+    rgba(6, 9, 20, 0.16);
+  border: 1px solid ${({ theme }) => theme.glassBorder};
+  backdrop-filter: ${({ theme }) => theme.blur};
+  -webkit-backdrop-filter: ${({ theme }) => theme.blur};
+  box-shadow: inset 0 1px 0 ${({ theme }) => theme.glassHi}, 0 30px 80px rgba(0,0,0,0.5);
+  animation: pop-in 0.45s cubic-bezier(0.22, 1, 0.36, 1);
 `;
 const Progress = styled.div`display: flex; gap: 8px; margin-bottom: 26px;`;
 const Bar = styled.div<{ $on: boolean }>`
-  height: 5px; flex: 1; border-radius: 99px; background: ${({ theme, $on }) => ($on ? theme.accent : theme.bgElev2)};
-  transition: background .2s;
+  height: 5px; flex: 1; border-radius: 99px;
+  background: ${({ theme, $on }) => ($on
+    ? `linear-gradient(90deg, ${theme.accent}, ${theme.accent2})`
+    : "rgba(255,255,255,0.09)")};
+  box-shadow: ${({ theme, $on }) => ($on ? `0 0 12px rgba(125,242,197,0.45)` : "none")};
+  transition: background .3s, box-shadow .3s;
 `;
 const StepLabel = styled.div`font-size: 11px; letter-spacing: .12em; font-weight: 700; color: ${({ theme }) => theme.textDim}; margin-bottom: 18px;`;
 const Pane = styled.div`display: flex; flex-direction: column; align-items: center; text-align: center; gap: 12px;`;
 const Logo = styled.div`
-  width: 68px; height: 68px; border-radius: 18px; display: grid; place-items: center; color: #fff;
+  position: relative;
+  width: 68px; height: 68px; border-radius: 20px; display: grid; place-items: center; color: #052018;
   background: linear-gradient(135deg, ${({ theme }) => theme.accent}, ${({ theme }) => theme.accent2});
-  box-shadow: ${({ theme }) => theme.glow}; margin-bottom: 6px;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.5), ${({ theme }) => theme.glow};
+  margin-bottom: 6px;
+  &::before {
+    content: "";
+    position: absolute; inset: -4px; border-radius: inherit;
+    background: conic-gradient(from 0deg, #7df2c5, #8b8dff, #ff6b8f, #ffa26b, #7df2c5);
+    filter: blur(7px); opacity: 0.6;
+    animation: spin-slow 10s linear infinite;
+    z-index: -1;
+  }
 `;
 const H2 = styled.h2`display: flex; align-items: center; gap: 8px; margin: 0; font-size: 20px;`;
 const H1 = styled.h1`margin: 6px 0 0; font-size: 28px; font-family: ${({ theme }) => theme.fontDisplay}; letter-spacing: .01em;`;
 const P = styled.p`margin: 0; color: ${({ theme }) => theme.textSoft}; font-size: 14px; line-height: 1.6; max-width: 420px;`;
 const Btns = styled.div`display: flex; gap: 12px; margin-top: 22px; flex-wrap: wrap; justify-content: center;`;
-const Primary = styled.button`
-  background: ${({ theme }) => theme.accent}; color: #fff; border: none; border-radius: 12px;
-  padding: 14px 26px; font-size: 14px; font-weight: 600; cursor: pointer; transition: filter .15s;
-  &:hover:not(:disabled) { filter: brightness(1.1); }
-  &:disabled { opacity: .6; cursor: default; }
-`;
-const Ghost = styled.button`
-  background: ${({ theme }) => theme.bgElev2}; color: ${({ theme }) => theme.textSoft};
-  border: 1px solid ${({ theme }) => theme.border}; border-radius: 12px; padding: 14px 22px;
-  font-size: 14px; font-weight: 600; cursor: pointer;
-  &:hover { color: ${({ theme }) => theme.text}; }
-`;
+const Primary = styled(LiquidButton).attrs({ variant: "primary", size: "lg" })``;
+const Ghost = styled(LiquidButton).attrs({ variant: "glass", size: "lg" })``;
 const GameCard = styled.div`
   display: flex; align-items: center; gap: 14px; width: 100%; max-width: 420px;
-  padding: 16px 18px; border-radius: 14px; border: 1px solid ${({ theme }) => theme.accent};
-  background: ${({ theme }) => theme.bgElev2}; text-align: left; margin-top: 10px;
+  padding: 16px 18px; border-radius: 16px; border: 1px solid rgba(125,242,197,0.45);
+  background: rgba(125,242,197,0.07);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.15), 0 0 22px rgba(125,242,197,0.12);
+  text-align: left; margin-top: 10px;
 `;
-const GameIcon = styled.div`width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; background: ${({ theme }) => theme.bgElev}; color: ${({ theme }) => theme.accent};`;
+const GameIcon = styled.div`
+  width: 44px; height: 44px; border-radius: 13px; display: grid; place-items: center;
+  background: ${({ theme }) => theme.glassStrong}; color: ${({ theme }) => theme.accent};
+  border: 1px solid ${({ theme }) => theme.glassBorder};
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.2);
+`;
 const CheckBox = styled.div<{ $on: boolean }>`
   width: 24px; height: 24px; border-radius: 8px; margin-left: auto; display: grid; place-items: center;
-  background: ${({ theme }) => theme.accent}; color: #fff;
+  background: ${({ theme }) => theme.accent}; color: #052018;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.5), 0 0 14px rgba(125,242,197,0.4);
 `;
 const CountPill = styled.div`
-  padding: 8px 16px; border-radius: 99px; background: ${({ theme }) => theme.bgElev2};
-  border: 1px solid ${({ theme }) => theme.border}; font-size: 13px; font-weight: 600; color: ${({ theme }) => theme.success};
+  padding: 8px 16px; border-radius: 999px; background: rgba(94,242,155,0.1);
+  border: 1px solid rgba(94,242,155,0.35); font-size: 13px; font-weight: 600; color: ${({ theme }) => theme.success};
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.15);
 `;
 const DoneIcon = styled.div`
-  width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; color: #fff;
-  background: linear-gradient(135deg, ${({ theme }) => theme.success}, ${({ theme }) => theme.accent2});
-  box-shadow: ${({ theme }) => theme.glow}; margin-bottom: 4px;
+  width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; color: #052018;
+  background: linear-gradient(135deg, ${({ theme }) => theme.success}, ${({ theme }) => theme.accent});
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.5), 0 0 30px rgba(94,242,155,0.35);
+  margin-bottom: 4px;
 `;
-const Summary = styled.div`margin-top: 8px; padding: 12px 18px; border-radius: 12px; background: ${({ theme }) => theme.bgElev2}; font-size: 13px; font-weight: 600;`;
+const Summary = styled.div`
+  margin-top: 8px; padding: 12px 18px; border-radius: 14px;
+  background: ${({ theme }) => theme.glass}; border: 1px solid ${({ theme }) => theme.glassBorder};
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.14);
+  font-size: 13px; font-weight: 600;
+`;
 const SummaryHint = styled.div`font-size: 12px; color: ${({ theme }) => theme.textDim};`;

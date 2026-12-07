@@ -23,6 +23,8 @@ import { SettingsPage } from "./pages/SettingsPage";
 import { OnboardingPage } from "./pages/OnboardingPage";
 import { BottomPlayer } from "./components/BottomPlayer";
 import { NoticeHost } from "./components/NoticeHost";
+import { Aurora } from "./components/Aurora";
+import { GlassFill, LiquidButton } from "./components/liquid";
 import { useApp } from "./state/useApp";
 import { useT } from "./i18n";
 import { setNavigator } from "./navBus";
@@ -56,9 +58,13 @@ export function App() {
 
   return (
     <Shell>
-      <Sidebar>
+      <Aurora />
+      <Sidebar data-glass-host="">
+        <GlassFill tint={0.05} pull={false} />
         <Brand>
-          <BrandIcon><Music2 size={18} /></BrandIcon>
+          <BrandOrb>
+            <BrandIcon><Music2 size={17} /></BrandIcon>
+          </BrandOrb>
           <BrandText>
             <span>GAME</span>
             <br />
@@ -100,22 +106,28 @@ export function App() {
         </SidebarFooter>
       </Sidebar>
 
-      <Main>
-        <Content key={loc.pathname}>
-          <Routes>
-            <Route path="/" element={<HomePage />} />
-            <Route path="/library" element={<LibraryPage />} />
-            <Route path="/boxes" element={<MusicBoxesPage />} />
-            <Route path="/games" element={<GamesPage />} />
-            <Route path="/rules" element={<RulesPage />} />
-            <Route path="/audio" element={<AudioPage />} />
-            <Route path="/settings" element={<SettingsPage />} />
-          </Routes>
-        </Content>
-      </Main>
+      <Right>
+        <Main>
+          <Content key={loc.pathname}>
+            <Routes>
+              <Route path="/" element={<HomePage />} />
+              <Route path="/library" element={<LibraryPage />} />
+              <Route path="/boxes" element={<MusicBoxesPage />} />
+              <Route path="/games" element={<GamesPage />} />
+              <Route path="/rules" element={<RulesPage />} />
+              <Route path="/audio" element={<AudioPage />} />
+              <Route path="/settings" element={<SettingsPage />} />
+            </Routes>
+          </Content>
+        </Main>
 
-      <SystemStatus />
-      <BottomPlayer />
+        <Dock data-glass-host="">
+          <GlassFill tint={0.06} />
+          <SystemStatus />
+          <BottomPlayer />
+        </Dock>
+      </Right>
+
       <NoticeHost />
     </Shell>
   );
@@ -154,25 +166,32 @@ function SystemStatus() {
   );
 }
 
+/* ————————————————————————— Shell layout ————————————————————————— */
+
 const Shell = styled.div`
   height: 100vh;
-  display: grid;
-  grid-template-columns: 236px 1fr;
-  grid-template-rows: 1fr auto auto;
-  grid-template-areas:
-    "sidebar main"
-    "sidebar status"
-    "sidebar player";
+  display: flex;
+  gap: 14px;
+  padding: 14px;
 `;
 
 const Sidebar = styled.aside`
-  grid-area: sidebar;
-  background: ${({ theme }) => theme.bgElev};
-  border-right: 1px solid ${({ theme }) => theme.border};
+  flex: 0 0 244px;
   display: flex;
   flex-direction: column;
-  padding: 20px 16px;
-  gap: 24px;
+  padding: 22px 16px 16px;
+  gap: 26px;
+  border-radius: 26px;
+  background:
+    radial-gradient(120% 52% at 50% -8%, rgba(255,255,255,0.10), transparent 62%),
+    linear-gradient(180deg, rgba(255,255,255,0.028), rgba(255,255,255,0.006));
+  border: 1px solid ${({ theme }) => theme.glassBorder};
+  backdrop-filter: ${({ theme }) => theme.blur};
+  -webkit-backdrop-filter: ${({ theme }) => theme.blur};
+  box-shadow:
+    inset 0 1px 0 ${({ theme }) => theme.glassHi},
+    inset 0 -1px 0 rgba(255,255,255,0.06),
+    0 24px 60px rgba(0,0,0,0.34);
 `;
 
 const Brand = styled.div`
@@ -182,11 +201,31 @@ const Brand = styled.div`
   padding: 0 6px;
 `;
 
+const BrandOrb = styled.div`
+  position: relative;
+  width: 42px; height: 42px;
+  border-radius: 14px;
+  display: grid; place-items: center;
+
+  /* slowly rotating conic aurora ring */
+  &::before {
+    content: "";
+    position: absolute;
+    inset: -3px;
+    border-radius: inherit;
+    background: conic-gradient(from 0deg, #7df2c5, #8b8dff, #ff6b8f, #ffa26b, #7df2c5);
+    filter: blur(6px);
+    opacity: 0.7;
+    animation: spin-slow 9s linear infinite;
+    z-index: -1;
+  }
+`;
+
 const BrandIcon = styled.div`
-  width: 38px; height: 38px; border-radius: 11px;
-  background: linear-gradient(135deg, ${({ theme }) => theme.accent}, ${({ theme }) => theme.accent2});
-  display: grid; place-items: center; color: #fff;
-  box-shadow: ${({ theme }) => theme.glow};
+  width: 42px; height: 42px; border-radius: 14px;
+  background: linear-gradient(135deg, #7df2c5, #8b8dff);
+  display: grid; place-items: center; color: #052018;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.5), inset 0 -6px 12px rgba(0,0,0,0.18);
 `;
 
 const BrandText = styled.div`
@@ -196,17 +235,35 @@ const BrandText = styled.div`
 `;
 
 const NavList = styled.nav`
-  display: flex; flex-direction: column; gap: 4px; flex: 1;
+  display: flex; flex-direction: column; gap: 5px; flex: 1;
 `;
 
 const NavItem = styled(NavLink)`
+  position: relative;
   display: flex; align-items: center; gap: 12px;
-  padding: 11px 14px; border-radius: ${({ theme }) => theme.radiusSm};
+  padding: 11px 14px;
+  border-radius: 15px;
+  border: 1px solid transparent;
   color: ${({ theme }) => theme.textSoft}; text-decoration: none;
-  font-size: 14px; font-weight: 500; transition: background .15s, color .15s;
-  &:hover { background: ${({ theme }) => theme.bgElev2}; color: ${({ theme }) => theme.text}; }
-  &.active { background: ${({ theme }) => theme.bgElev2}; color: ${({ theme }) => theme.text}; }
-  &.active svg { color: ${({ theme }) => theme.accent}; }
+  font-size: 13.5px; font-weight: 550;
+  transition: background 0.2s, color 0.2s, border-color 0.2s, transform 0.15s cubic-bezier(0.34,1.56,0.64,1);
+
+  &:hover {
+    background: ${({ theme }) => theme.glass};
+    color: ${({ theme }) => theme.text};
+    transform: translateY(-1px);
+  }
+  &:active { transform: scale(0.97); }
+  &.active {
+    background: linear-gradient(135deg, rgba(125,242,197,0.16), rgba(139,141,255,0.16));
+    border-color: rgba(255,255,255,0.22);
+    color: ${({ theme }) => theme.text};
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.25), 0 8px 22px rgba(0,0,0,0.25);
+  }
+  &.active svg {
+    color: ${({ theme }) => theme.accent};
+    filter: drop-shadow(0 0 7px rgba(125,242,197,0.65));
+  }
 `;
 
 const SidebarFooter = styled.div`
@@ -224,26 +281,50 @@ const FooterRow = styled.div`
 
 const ConnectionBadge = styled.div`
   display: flex; align-items: center; gap: 10px;
-  padding: 12px 14px; border-radius: ${({ theme }) => theme.radiusSm};
-  background: ${({ theme }) => theme.panel}; border: 1px solid ${({ theme }) => theme.border};
-  .dot { width: 8px; height: 8px; border-radius: 50%; background: ${({ theme }) => theme.danger}; box-shadow: 0 0 8px currentColor; }
-  div { display: flex; flex-direction: column; line-height: 1.2; }
+  padding: 12px 14px;
+  border-radius: 15px;
+  background: ${({ theme }) => theme.glass};
+  border: 1px solid ${({ theme }) => theme.glassBorder};
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.14);
+  .dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: ${({ theme }) => theme.danger};
+    box-shadow: 0 0 10px currentColor;
+    animation: dot-breathe 2.4s ease-in-out infinite;
+  }
+  div { display: flex; flex-direction: column; line-height: 1.25; }
   b { font-size: 13px; }
   span { font-size: 11px; color: ${({ theme }) => theme.textDim}; }
+
+  @keyframes dot-breathe {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.45; }
+  }
 `;
 
-const SoundboardBtn = styled.button`
-  display: flex; align-items: center; gap: 10px;
-  padding: 10px 14px; border-radius: ${({ theme }) => theme.radiusSm};
-  background: ${({ theme }) => theme.bgElev2}; border: 1px solid ${({ theme }) => theme.border};
-  color: ${({ theme }) => theme.textSoft}; font-size: 12px; font-weight: 600;
-  transition: background .15s, color .15s, border-color .15s;
+const SoundboardBtn = styled(LiquidButton).attrs({ variant: "glass", size: "sm" })`
+  width: 100%;
+  justify-content: flex-start;
+  gap: 10px;
+  padding: 0 14px;
+  font-size: 12px;
   svg { color: ${({ theme }) => theme.accent}; }
-  &:hover { color: ${({ theme }) => theme.text}; border-color: ${({ theme }) => theme.accent}; }
+  span { flex: 1; justify-content: flex-start; }
+`;
+
+/* ————————————————————————— Main column ————————————————————————— */
+
+const Right = styled.div`
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
 `;
 
 const Main = styled.main`
-  grid-area: main;
+  flex: 1;
+  min-height: 0;
   overflow: hidden;
   position: relative;
 `;
@@ -252,18 +333,33 @@ const Content = styled.div`
   height: 100%;
   overflow-y: auto;
   padding: 0 8px 8px;
+  animation: page-in 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+`;
+
+/** Floating glass dock: system status strip on top, player bar below. */
+const Dock = styled.div`
+  border-radius: 22px;
+  background:
+    radial-gradient(120% 60% at 50% -20%, rgba(255,255,255,0.09), transparent 62%),
+    linear-gradient(180deg, rgba(255,255,255,0.026), rgba(255,255,255,0.008));
+  border: 1px solid ${({ theme }) => theme.glassBorder};
+  backdrop-filter: ${({ theme }) => theme.blur};
+  -webkit-backdrop-filter: ${({ theme }) => theme.blur};
+  box-shadow:
+    inset 0 1px 0 ${({ theme }) => theme.glassHi},
+    inset 0 -1px 0 rgba(255,255,255,0.06),
+    0 24px 60px rgba(0,0,0,0.38);
+  overflow: hidden;
 `;
 
 const StatusBar = styled.div`
-  grid-area: status;
-  height: 40px;
-  background: ${({ theme }) => theme.bgElev};
-  border-top: 1px solid ${({ theme }) => theme.border};
+  height: 42px;
   display: flex;
   align-items: center;
   gap: 28px;
-  padding: 0 28px;
+  padding: 0 24px;
   font-size: 12px;
+  border-bottom: 1px solid ${({ theme }) => theme.borderSoft};
 `;
 
 const StatusItem = styled.div<{ right?: boolean }>`
@@ -273,7 +369,9 @@ const StatusItem = styled.div<{ right?: boolean }>`
 `;
 
 const StatusIcon = styled.span<{ live?: boolean }>`
-  display: grid; place-items: center; color: ${({ theme, live }) => (live ? theme.success : theme.textDim)};
+  display: grid; place-items: center;
+  color: ${({ theme, live }) => (live ? theme.success : theme.textDim)};
+  ${({ live }) => (live ? "filter: drop-shadow(0 0 6px rgba(94,242,155,0.6));" : "")}
 `;
 
 const StatusPill = styled.span<{ live?: boolean }>`

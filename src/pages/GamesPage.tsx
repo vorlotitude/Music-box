@@ -4,6 +4,7 @@ import { Gamepad2, Scale, ChevronDown } from "lucide-react";
 import { useApp } from "../state/useApp";
 import { legalNotesFor } from "@core/adapters/legalNotes";
 import { PageHeader, Title, Subtitle, Card, Grid, Pill, Button, Muted } from "../components/ui";
+import { LiquidButton } from "../components/liquid";
 import { useT } from "../i18n";
 
 const GAMES = [
@@ -48,7 +49,7 @@ export function GamesPage() {
           return (
             <Card key={g.id}>
               <GameRow>
-                <Gamepad2 size={20} color={connected ? "#9b6cff" : "#6b6a78"} />
+                <Gamepad2 size={20} color={connected ? "#7df2c5" : "#6f7590"} />
                 <div>
                   <Name>{g.name}</Name>
                   <Note>{t(g.noteKey)}</Note>
@@ -63,10 +64,10 @@ export function GamesPage() {
               </GameRow>
               {isCs2 && (
                 <SetupRow>
-                  <Muted style={{ fontSize: 12 }}>
+                  <Muted style={{ fontSize: 12, display: "block", lineHeight: 1.5, marginBottom: 10 }}>
                     {t("games.cs2Setup", { code: "" })}
                   </Muted>
-                  <Button variant="ghost" style={{ marginTop: 6 }} onClick={copyCfg} data-testid="copy-gsi-cfg">
+                  <Button variant="ghost" onClick={copyCfg} data-testid="copy-gsi-cfg">
                     {t("games.copyCfg")}
                   </Button>
                 </SetupRow>
@@ -153,19 +154,18 @@ const Note = styled(Muted)`font-size: 12px; margin-top: 3px;`;
 const Right = styled.div`margin-left: auto;`;
 const SetupRow = styled.div`border-top: 1px solid ${({ theme }) => theme.borderSoft}; margin-top: 16px; padding-top: 14px;`;
 
-const LegalToggle = styled.button<{ $open: boolean }>`
-  display: flex; align-items: center; gap: 8px; width: 100%;
-  margin-top: 14px; padding: 9px 10px; border-radius: ${({ theme }) => theme.radiusSm};
-  background: ${({ theme }) => theme.bg}; border: 1px solid ${({ theme }) => theme.border};
+const LegalToggle = styled(LiquidButton).attrs<{ $open: boolean }>({ variant: "glass", size: "sm" })`
+  display: flex; width: 100%; margin-top: 14px;
+  justify-content: flex-start; gap: 8px; padding: 0 12px;
+  font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase;
+  text-align: left;
   color: ${({ theme, $open }) => ($open ? theme.accent : theme.textSoft)};
-  font-size: 12px; font-weight: 600; cursor: pointer; letter-spacing: .03em;
-  text-transform: uppercase; text-align: left;
-  &:hover { border-color: ${({ theme }) => theme.accent}; }
+  span { flex: 1; width: 100%; justify-content: flex-start; }
 `;
 
 const LegalBody = styled.div`
   margin-top: 10px; padding: 12px; border-radius: ${({ theme }) => theme.radiusSm};
-  background: ${({ theme }) => theme.bg}; border: 1px solid ${({ theme }) => theme.border};
+  background: rgba(5,8,16,0.55); border: 1px solid ${({ theme }) => theme.border};
   display: flex; flex-direction: column; gap: 8px;
 `;
 

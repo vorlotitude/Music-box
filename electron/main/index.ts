@@ -78,6 +78,12 @@ function sendCommand(win: BrowserWindow | null, cmd: { kind: string; to?: string
   if (win && !win.isDestroyed()) win.webContents.send("gmb:command", cmd);
 }
 
+/** Window icon shipped beside the renderer bundle (public/icon.png -> dist/renderer). */
+function appIcon(): string | undefined {
+  const p = path.join(__dirname, "../../renderer/icon.png");
+  return fs.existsSync(p) ? p : undefined;
+}
+
 function createWindow(store: JsonStore): BrowserWindow {
   const settings = readSettings(store);
   const launchMinimized = settings.launchMinimized === true;
@@ -88,6 +94,7 @@ function createWindow(store: JsonStore): BrowserWindow {
     minHeight: 680,
     show: !launchMinimized,
     title: "Game Music Box",
+    icon: appIcon(),
     backgroundColor: "#0a0a0c",
     autoHideMenuBar: true,
     webPreferences: {
@@ -155,6 +162,7 @@ function createFloatingWindow(): BrowserWindow {
     skipTaskbar: true,
     backgroundColor: "#0a0a0c",
     title: "Soundboard",
+    icon: appIcon(),
     webPreferences: {
       preload: path.join(__dirname, "../preload/index.js"),
       contextIsolation: true,

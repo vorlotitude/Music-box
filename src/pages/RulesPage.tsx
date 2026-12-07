@@ -5,6 +5,7 @@ import { ArrowDown, ArrowLeft, ArrowUp, Film, Play, Plus, Trash2, X } from "luci
 import { useApp } from "../state/useApp";
 import { controllerRef } from "../state/AppProvider";
 import { Button, Card, Pill, Muted } from "../components/ui";
+import { LiquidButton } from "../components/liquid";
 import { useT } from "../i18n";
 import { GameEventType } from "@core/events/GameEvent";
 import { Rule, RuleAction } from "@core/rules/Rule";
@@ -387,7 +388,7 @@ const OrderHint = styled.div`font-size: 11px; color: ${({ theme }) => theme.text
 const TrackList = styled.div`display: flex; flex-direction: column; gap: 5px;`;
 const TrackRow = styled.div`
   display: flex; align-items: center; gap: 8px; font-size: 12px;
-  background: ${({ theme }) => theme.bg}; border: 1px solid ${({ theme }) => theme.border};
+  background: rgba(5,8,16,0.55); border: 1px solid ${({ theme }) => theme.border};
   border-radius: ${({ theme }) => theme.radiusSm}; padding: 6px 9px;
 `;
 const Index = styled.span<{ $dim: boolean }>`
@@ -400,11 +401,10 @@ const TrackTitle = styled.span<{ $missing: boolean }>`
   color: ${({ theme, $missing }) => ($missing ? theme.textDim : theme.text)};
 `;
 const TrackMeta = styled.span`font-size: 10px; color: ${({ theme }) => theme.textDim};`;
-const IconBtn = styled.button`
-  display: grid; place-items: center; padding: 4px; background: none; border: none;
-  color: ${({ theme }) => theme.textSoft}; border-radius: 6px;
-  &:hover:not(:disabled) { color: ${({ theme }) => theme.accent}; background: ${({ theme }) => theme.bgElev2}; }
-  &:disabled { opacity: .3; cursor: default; }
+const IconBtn = styled(LiquidButton).attrs({ variant: "glass", size: "xs", shape: "circle" })`
+  color: ${({ theme }) => theme.textSoft};
+  svg { width: 13px; height: 13px; }
+  &:hover:not(:disabled) { color: ${({ theme }) => theme.accent}; }
 `;
 const EmptyTrack = styled.div`
   font-size: 12px; color: ${({ theme }) => theme.textDim};
@@ -415,16 +415,13 @@ const CardActions = styled.div`
   display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
   border-top: 1px solid ${({ theme }) => theme.borderSoft}; padding-top: 9px; margin-top: auto;
 `;
-const MiniBtn = styled.button`
-  display: inline-flex; align-items: center; gap: 5px;
-  padding: 6px 9px; font-size: 11px; font-weight: 600; white-space: nowrap;
-  color: ${({ theme }) => theme.textSoft}; background: transparent;
-  border: 1px solid ${({ theme }) => theme.border}; border-radius: ${({ theme }) => theme.radiusSm};
-  &:hover:not(:disabled) { color: ${({ theme }) => theme.accent}; border-color: ${({ theme }) => theme.accent}; }
-  &:disabled { opacity: .4; cursor: default; }
+const MiniBtn = styled(LiquidButton).attrs({ variant: "glass", size: "xs" })`
+  font-size: 10.5px;
+  gap: 5px;
+  &:hover:not(:disabled) { color: ${({ theme }) => theme.accent}; }
 `;
 const LibrarySelect = styled.select`
-  background: ${({ theme }) => theme.bg}; color: ${({ theme }) => theme.textSoft};
+  background: rgba(5,8,16,0.55); color: ${({ theme }) => theme.textSoft};
   border: 1px solid ${({ theme }) => theme.border}; border-radius: ${({ theme }) => theme.radiusSm};
   padding: 6px 8px; font-size: 11px; outline: none; max-width: 170px;
   &:focus { border-color: ${({ theme }) => theme.accent}; }
