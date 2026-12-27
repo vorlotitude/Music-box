@@ -50,18 +50,24 @@ run("npm", ["run", "build:electron"]);
 
 fs.rmSync(path.join(root, unpackedOutDir), { recursive: true, force: true });
 
-run("electron-builder", [
+const dirArgs = [
   "--config",
   "electron-builder.config.js",
   "--dir",
   `-c.directories.output=${unpackedOutDir}`,
   "-c.electronDist=node_modules/electron/dist",
-]);
+];
+if (process.env.GITHUB_ACTIONS === "true") {
+  dirArgs.push("-c.win.signAndEditExecutable=true");
+}
+run("electron-builder", dirArgs);
 
-try {
-  run("node", ["build/stamp-icon.js", exePath]);
-} catch (err) {
-  console.warn("stamp-icon skipped (rcedit cache unavailable):", err.message);
+if (process.env.GITHUB_ACTIONS !== "true") {
+  try {
+    run("node", ["build/stamp-icon.js", exePath]);
+  } catch (err) {
+    console.warn("stamp-icon skipped (rcedit cache unavailable):", err.message);
+  }
 }
 
 run("node", ["build/write-update-config.js", unpackedDir]);
