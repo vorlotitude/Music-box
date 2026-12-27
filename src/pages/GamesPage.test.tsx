@@ -2,9 +2,9 @@
 /**
  * Renderer UI test for the Games page.
  *
- * Covers the §15 games list: supported (CS2), not-configured (VALORANT) and
- * coming-soon (PUBG / Apex / LoL) rows are rendered, and CS2 flips between
- * Connected / Standby off the live connection state.
+ * Covers the §15 games list: supported (CS2 / LoL / VALORANT) and coming-soon
+ * (PUBG / Apex) rows are rendered, the passive-capture setup entry is exposed,
+ * and CS2 flips between Connected / Standby off the live connection state.
  */
 import { describe, it, expect, beforeEach } from "vitest";
 import { render, screen } from "@testing-library/react";
@@ -28,20 +28,21 @@ describe("GamesPage", () => {
     useApp.setState({ gameConnected: false, lcuConnected: false });
   });
 
-  it("lists supported, not-configured and coming-soon games", () => {
+  it("lists supported and coming-soon games", () => {
     renderPage();
     expect(screen.getByText("CS2")).toBeInTheDocument();
     expect(screen.getByText("League of Legends")).toBeInTheDocument();
     expect(screen.getByText("VALORANT")).toBeInTheDocument();
     expect(screen.getByText("PUBG")).toBeInTheDocument();
-    expect(screen.getAllByText("Not configured").length).toBe(1);
-    // PUBG + Apex remain coming-soon (LoL graduated to "supported").
+    // VALORANT graduated from "not configured" to passive-screen-capture support.
+    expect(screen.queryByText("Not configured")).not.toBeInTheDocument();
+    // PUBG + Apex remain coming-soon.
     expect(screen.getAllByText("Coming Soon").length).toBe(2);
   });
 
-  it("shows both supported games (CS2 + LoL) as Standby while disconnected", () => {
+  it("shows supported games as Standby while disconnected", () => {
     renderPage();
-    expect(screen.getAllByText("○ Standby").length).toBe(2);
+    expect(screen.getAllByText("○ Standby").length).toBe(3);
   });
 
   it("shows CS2 as Connected once the game is connected", () => {
@@ -60,8 +61,9 @@ describe("GamesPage", () => {
   it("offers the CS2 GSI setup guidance and copy button", () => {
     renderPage();
     expect(screen.getByText("Copy GSI config")).toBeInTheDocument();
-    // Both supported adapters document a non-invasive interface (CS2 GSI, LoL LCU).
-    expect(screen.getAllByText(/No injection, no memory reads/i).length).toBe(2);
+    // Every supported adapter documents a non-invasive interface
+    // (CS2 GSI, LoL LCU, VALORANT passive capture).
+    expect(screen.getAllByText(/No injection, no memory reads/i).length).toBe(3);
   });
 
   it("every game card exposes an expandable §20 legal & compatibility panel", async () => {

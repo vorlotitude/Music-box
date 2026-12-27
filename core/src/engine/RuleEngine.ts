@@ -48,12 +48,18 @@ export class RuleEngine {
 
   /**
    * Evaluate the incoming event, returning the best actionable match (or null).
-   * Rules are filtered by event type + condition, then by cooldown,
+   * Rules are filtered by game + event type + condition, then by cooldown,
    * and finally sorted by priority so the loudest wins.
+   *
+   * The game check is essential: without it a CS2 rule would also fire on
+   * LoL/VALORANT events that happen to share a canonical event type.
    */
   evaluate(event: UniversalGameEvent): RuleMatchResult | null {
     const candidates: Rule[] = this.rules.filter(
-      (r) => r.event === event.type && this.conditionsPass(r, event),
+      (r) =>
+        this.gameMatches(r, event) &&
+        r.event === event.type &&
+        this.conditionsPass(r, event),
     );
     if (candidates.length === 0) return null;
 
@@ -89,7 +95,16 @@ export class RuleEngine {
 
   /** Whether a single rule would fire for this event (cooldown ignored). For UI previews. */
   wouldFire(rule: Rule, event: UniversalGameEvent): boolean {
-    return rule.event === event.type && this.conditionsPass(rule, event);
+    return (
+      this.gameMatches(rule, event) &&
+      rule.event === event.type &&
+      this.conditionsPass(rule, event)
+    );
+  }
+
+  /** A rule targets one game; "any" is the explicit cross-game opt-in. */
+  private gameMatches(rule: Rule, event: UniversalGameEvent): boolean {
+    return rule.game === "any" || rule.game === event.game;
   }
 
   private conditionsPass(rule: Rule, event: UniversalGameEvent): boolean {

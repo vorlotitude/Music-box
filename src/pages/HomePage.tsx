@@ -1,35 +1,49 @@
-import { useState } from "react";
-import styled, { keyframes } from "styled-components";
-import { Activity, Rows3, Zap, Crosshair, Library, SlidersHorizontal, Music2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import styled from "styled-components";
+import {
+  Activity,
+  Rows3,
+  Zap,
+  Crosshair,
+  Library,
+  SlidersHorizontal,
+  ArrowUpRight,
+  Play,
+  Square,
+} from "lucide-react";
 import { useApp } from "../state/useApp";
 import { controllerRef } from "../state/AppProvider";
 import { navigateTo } from "../navBus";
-import { Grid, Button, Pill } from "../components/ui";
-import { LiquidSurface, LiquidButton } from "../components/liquid";
+import { Button, Card, Pill, StoryStage } from "../components/ui";
+import { emitWorldBurst } from "../components/NarrativeWorld";
+import { pickRecordCover } from "../assets/covers";
+import { isLockedBuild } from "../bridge";
 import dayjs from "dayjs";
 import { useT } from "../i18n";
+import type { GameEventType } from "@core/events/GameEvent";
 
-const TEST_EVENTS = [
-  ["ROUND WIN", "ROUND_WIN"],
-  ["ROUND LOSS", "ROUND_LOSS"],
-  ["ROUND START", "ROUND_START"],
-  ["KILL", "PLAYER_KILL"],
-  ["DEATH", "PLAYER_DEATH"],
-  ["HEADSHOT", "HEADSHOT_KILL"],
-  ["ASSIST", "PLAYER_ASSIST"],
-  ["MVP", "MVP"],
-  ["CLUTCH", "CLUTCH"],
-  ["GRENADE", "GRENADE_THROW"],
-  ["FLASH", "FLASH_THROW"],
-  ["SMOKE", "SMOKE_THROW"],
-  ["BOMB PLANT", "BOMB_PLANTED"],
-  ["BOMB DEFUSE", "BOMB_DEFUSED"],
-  ["MATCH POINT", "MATCH_POINT"],
-] as const;
+const TEST_EVENTS: readonly [string, GameEventType, string][] = [
+  ["ROUND WIN", "ROUND_WIN", "#d8ff00"],
+  ["ROUND LOSS", "ROUND_LOSS", "#ff4655"],
+  ["ROUND START", "ROUND_START", "#ffbe2e"],
+  ["KILL", "PLAYER_KILL", "#ff5a1f"],
+  ["DEATH", "PLAYER_DEATH", "#ff4655"],
+  ["HEADSHOT", "HEADSHOT_KILL", "#d8ff00"],
+  ["ASSIST", "PLAYER_ASSIST", "#18e0c2"],
+  ["MVP", "MVP", "#d8ff00"],
+  ["CLUTCH", "CLUTCH", "#18e0c2"],
+  ["GRENADE", "GRENADE_THROW", "#ff5a1f"],
+  ["FLASH", "FLASH_THROW", "#ffbe2e"],
+  ["SMOKE", "SMOKE_THROW", "#18e0c2"],
+  ["BOMB PLANT", "BOMB_PLANTED", "#ff5a1f"],
+  ["BOMB DEFUSE", "BOMB_DEFUSED", "#d8ff00"],
+  ["MATCH POINT", "MATCH_POINT", "#ffbe2e"],
+];
 
 export function HomePage() {
   const t = useT();
   const session = useApp((s) => s.session);
+  const assets = useApp((s) => s.assets);
   const boxes = useApp((s) => s.boxes);
   const rules = useApp((s) => s.rules);
   const log = useApp((s) => s.log);
@@ -38,10 +52,20 @@ export function HomePage() {
   const playing = useApp((s) => s.playing);
   const gameName = "CS2";
 
+  const [firedEvent, setFiredEvent] = useState<string | null>(null);
+  const firedTimer = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (firedTimer.current !== null) window.clearTimeout(firedTimer.current);
+    };
+  }, []);
+
   const activeBox = boxes.filter((b) => b.enabled)[0];
   const activeRules = (activeBox?.rules ?? [])
     .map((id) => rules.find((r) => r.id === id))
     .filter((r): r is NonNullable<typeof r> => !!r);
+  const enabledRules = activeRules.filter((r) => r.enabled);
 
   const rounds = session.wins + session.losses;
   const winRate = rounds > 0 ? Math.round((session.wins / rounds) * 100) : 0;
@@ -55,476 +79,891 @@ export function HomePage() {
   ];
 
   const live = !!playing && !paused;
+  const heroCover = pickRecordCover(activeBox?.id ?? "mirage", 0);
+
+  const fireTestEvent = (type: GameEventType, color: string, clientX?: number, clientY?: number) => {
+    emitWorldBurst(clientX, clientY, color);
+    controllerRef.current?.testEvent(type);
+    setFiredEvent(type);
+    if (firedTimer.current !== null) window.clearTimeout(firedTimer.current);
+    firedTimer.current = window.setTimeout(() => setFiredEvent(null), 650);
+  };
+
+  const triggerDeckSample = (e: React.MouseEvent<HTMLButtonElement>) => {
+    if (live) {
+      controllerRef.current?.stopAll();
+      return;
+    }
+    const firstRule = enabledRules[0];
+    if (firstRule) {
+      fireTestEvent(firstRule.event, "#d8ff00", e.clientX, e.clientY);
+    } else {
+      emitWorldBurst(e.clientX, e.clientY, "#d8ff00");
+      navigateTo("/rules");
+    }
+  };
 
   return (
-    <div>
-      {/* ——————————————— Hero: the turntable ——————————————— */}
-      <Hero radius={26}>
-        <Deck aria-hidden>
-          <Halo />
-          <Disc $spin={live}>
-            <span className="ring" />
-            <span className="label">
-              <em>♪</em>
-            </span>
-            <span className="hole" />
-          </Disc>
-          <Floating style={{ top: "18%", right: "30%" }} delay={0}>
-            <Music2 size={14} />
-          </Floating>
-          <Floating style={{ top: "62%", right: "58%" }} delay={0.9}>
-            <Music2 size={11} />
-          </Floating>
-        </Deck>
+    <StoryStage>
+      {/* ————————— Neo-Arcade Warm Cream Record Showcase Slab ————————— */}
+      <HeroDeck>
+        <SleeveStage
+          type="button"
+          onClick={triggerDeckSample}
+          aria-label={live ? t("player.stop") : t("boxes.play")}
+          title={live ? t("player.stop") : enabledRules[0] ? prettyEvent(enabledRules[0].event) : t("home.ctaRules")}
+        >
+          <SpinningCd $live={live} aria-hidden />
+          <SleeveArt>
+            <img src={heroCover} alt="" />
+            <PlayCorner $live={live}>
+              {live ? <Square size={15} fill="currentColor" /> : <Play size={16} fill="currentColor" style={{ marginLeft: 2 }} />}
+            </PlayCorner>
+          </SleeveArt>
+        </SleeveStage>
 
-        <HeroInner>
-          <Lead>
-            <Kicker>
-              <span className="pulse" />
-              {t("home.heroKicker")}
-              <Pill tone={gameConnected ? "ok" : "bad"}>
-                {gameConnected ? `● ${t("common.connected")}` : `○ ${t("common.disconnected")}`}
-              </Pill>
-            </Kicker>
+        <HeroCopy>
+          <StatusRow>
+            <KickerBadge>
+              <i />
+              <span>{t("home.heroKicker")}</span>
+            </KickerBadge>
+            <Pill tone={gameConnected ? "ok" : "bad"}>
+              {gameConnected ? `● ${t("common.connected")}` : `○ ${t("common.disconnected")}`}
+            </Pill>
+            {live && (
+              <LiveTrackTag className="nowrap">
+                {playing?.title}
+              </LiveTrackTag>
+            )}
+          </StatusRow>
 
-            <h1>
-              {t("home.heroTitle1")}
-              <br />
-              <em>{t("home.heroTitle2")}</em>
-            </h1>
-            <Story>{t("home.heroSub")}</Story>
+          <h1>
+            {t("home.heroTitle1")}{" "}
+            <em>{t("home.heroTitle2")}</em>
+          </h1>
 
-            <Actions>
-              <Button size="md" onClick={() => navigateTo("/boxes")}>
-                <Library />
-                {t("home.ctaBoxes")}
-              </Button>
-              <Button variant="ghost" size="md" onClick={() => navigateTo("/rules")}>
-                <SlidersHorizontal />
-                {t("home.ctaRules")}
-              </Button>
-            </Actions>
-          </Lead>
-        </HeroInner>
-      </Hero>
+          <HeroSub>{t("home.heroSub")}</HeroSub>
 
-      <Grid cols={2}>
-        <LiquidSurface radius={22} style={{ padding: 18, display: "flex", flexDirection: "column" }}>
+          <HeroActions>
+            <Button
+              size="md"
+              onClick={triggerDeckSample}
+            >
+              {live ? <Square size={14} fill="currentColor" /> : <Play size={14} fill="currentColor" />}
+              {live ? t("player.stop") : t("boxes.play")}
+            </Button>
+            <Button
+              variant="cream"
+              size="md"
+              onClick={(e) => {
+                emitWorldBurst(e.clientX, e.clientY, "#d8ff00");
+                navigateTo("/boxes");
+              }}
+            >
+              <Library />
+              {t("home.ctaBoxes")}
+            </Button>
+            <Button
+              variant="ghost"
+              size="md"
+              onClick={(e) => {
+                emitWorldBurst(e.clientX, e.clientY, "#ff5a1f");
+                navigateTo("/rules");
+              }}
+            >
+              <SlidersHorizontal />
+              {t("home.ctaRules")}
+            </Button>
+          </HeroActions>
+        </HeroCopy>
+      </HeroDeck>
+
+      {/* ————————— Live Session + Active Record Crate ————————— */}
+      <BentoGrid>
+        <MetricCard>
           <CardHead>
-            <Crosshair size={16} />
-            <span>{t("home.sessionTitle", { name: gameName })}</span>
+            <CardLabel>
+              <Crosshair size={15} />
+              <span>{t("home.sessionTitle", { name: gameName })}</span>
+            </CardLabel>
+            <Pill tone={gameConnected ? "ok" : "dim"}>{rounds > 0 ? `${rounds} R` : "LIVE"}</Pill>
           </CardHead>
-          <StatGrid>
-            {stats.map((s) => (
-              <Stat key={s.label} tone={s.kind}>
-                <b>{s.value}</b>
-                <span>{s.label}</span>
-              </Stat>
-            ))}
-          </StatGrid>
-          <SessionFoot>
-            <Ring $deg={winRate * 3.6} role="img" aria-label={t("home.winRate")}>
-              <div className="hole">
+
+          <SessionBody>
+            <WinRing $deg={winRate * 3.6} role="img" aria-label={t("home.winRate")}>
+              <div className="core">
                 <b>{winRate}%</b>
                 <span>{t("home.winRate")}</span>
               </div>
-            </Ring>
-            <MiniStats>
-              <div>
-                <b>{rounds}</b>
-                <span>{t("home.rounds")}</span>
-              </div>
-              <div>
-                <b>{kd}</b>
-                <span>{t("home.kd")}</span>
-              </div>
-              <div>
-                <b>{session.winStreak}</b>
-                <span>{t("home.streak")}</span>
-              </div>
-            </MiniStats>
-          </SessionFoot>
-        </LiquidSurface>
+            </WinRing>
 
-        <LiquidSurface radius={22} style={{ padding: 18 }}>
-          <CardHead>
-            <Activity size={16} />
-            <span>{t("home.boxCard")}</span>
-          </CardHead>
-          {activeBox ? (
+            <StatTiles>
+              {stats.map((s) => (
+                <StatTile key={s.label} $tone={s.kind}>
+                  <span>{s.label}</span>
+                  <b>{s.value}</b>
+                </StatTile>
+              ))}
+            </StatTiles>
+          </SessionBody>
+
+          <SubStrip>
             <div>
-              <BoxName>{activeBox.name.toUpperCase()}</BoxName>
-              <RuleTicks>
-                {activeRules.filter((r) => r.enabled).slice(0, 5).map((r) => (
-                  <span key={r.id}>
-                    <Pill tone="ok">✓</Pill> {prettyEvent(r.event)}
-                  </span>
-                ))}
-              </RuleTicks>
+              <span>{t("home.rounds")}</span>
+              <b>{rounds}</b>
             </div>
+            <div>
+              <span>{t("home.kd")}</span>
+              <b>{kd}</b>
+            </div>
+            <div>
+              <span>{t("home.streak")}</span>
+              <b>{session.winStreak}</b>
+            </div>
+          </SubStrip>
+        </MetricCard>
+
+        <MetricCard>
+          <CardHead>
+            <CardLabel>
+              <Activity size={15} />
+              <span>{t("home.boxCard")}</span>
+            </CardLabel>
+            {activeBox && (
+              <JumpPill type="button" onClick={() => navigateTo(`/rules?box=${activeBox.id}`)}>
+                <span>{enabledRules.length} / {activeRules.length}</span>
+                <ArrowUpRight size={13} />
+              </JumpPill>
+            )}
+          </CardHead>
+
+          {activeBox ? (
+            <BoxBody>
+              <BoxTitle>{activeBox.name.toUpperCase()}</BoxTitle>
+              <RuleChips>
+                {enabledRules.slice(0, 6).map((r) => {
+                  const isFired = firedEvent === r.event;
+                  return (
+                    <RuleChipBtn
+                      key={r.id}
+                      type="button"
+                      $fired={isFired}
+                      onClick={(e) => fireTestEvent(r.event, "#d8ff00", e.clientX, e.clientY)}
+                      title={`${t("rules.preview")}: ${prettyEvent(r.event)}`}
+                    >
+                      <Play size={11} fill="currentColor" />
+                      <span>{prettyEvent(r.event)}</span>
+                    </RuleChipBtn>
+                  );
+                })}
+                {enabledRules.length > 6 && (
+                  <MoreBtn type="button" onClick={() => navigateTo(`/rules?box=${activeBox.id}`)}>
+                    +{enabledRules.length - 6} more…
+                  </MoreBtn>
+                )}
+                {enabledRules.length === 0 && <EmptyText>{t("home.boxEmpty")}</EmptyText>}
+              </RuleChips>
+            </BoxBody>
           ) : (
-            <Empty>{t("home.boxEmpty")}</Empty>
+            <EmptyBox>
+              <EmptyText>{t("home.boxEmpty")}</EmptyText>
+              <SetupSteps>
+                <SetupStep type="button" $done={gameConnected} onClick={() => navigateTo("/games")}>
+                  <StepDot $done={gameConnected}>{gameConnected ? "✓" : "1"}</StepDot>
+                  <span>{t("home.setupCs2")}</span>
+                  <ArrowUpRight size={13} />
+                </SetupStep>
+                <SetupStep type="button" $done={assets.length > 0} onClick={() => navigateTo("/library")}>
+                  <StepDot $done={assets.length > 0}>{assets.length > 0 ? "✓" : "2"}</StepDot>
+                  <span>{t("home.setupLib")}</span>
+                  <ArrowUpRight size={13} />
+                </SetupStep>
+                <SetupStep type="button" $done={false} onClick={() => navigateTo("/boxes")}>
+                  <StepDot $done={false}>3</StepDot>
+                  <span>{t("home.setupBox")}</span>
+                  <ArrowUpRight size={13} />
+                </SetupStep>
+              </SetupSteps>
+              <Button size="sm" onClick={() => navigateTo("/boxes")}>
+                <Library size={14} /> {t("home.ctaBoxes")}
+              </Button>
+            </EmptyBox>
           )}
-        </LiquidSurface>
-      </Grid>
+        </MetricCard>
+      </BentoGrid>
 
-      <LiquidSurface radius={20} style={{ margin: "16px 22px 0", padding: "16px 18px" }}>
-        <DevBar>
-          <DevHead>
-            <Zap size={15} />
-            <b>{t("home.devTitle")}</b>
-            <span>{t("home.devSubtitle")}</span>
-          </DevHead>
-          <TestRow>
-            {TEST_EVENTS.map(([label, type]) => (
-              <TestBtn key={type} onClick={() => controllerRef.current?.testEvent(type)}>
-                {t("home.testPrefix", { label })}
-              </TestBtn>
-            ))}
-          </TestRow>
-        </DevBar>
-      </LiquidSurface>
+      {/* ————————— Tactile Sampler Trigger Pad Deck (Dev Mode) ————————— */}
+      {!isLockedBuild && (
+        <PadCard>
+          <DevBar>
+            <DevHead>
+              <Zap size={15} />
+              <b>{t("home.devTitle")}</b>
+              <span>{t("home.devSubtitle")}</span>
+            </DevHead>
+            <PadGrid>
+              {TEST_EVENTS.map(([label, type, color]) => {
+                const active = firedEvent === type;
+                return (
+                  <TriggerPad
+                    key={type}
+                    type="button"
+                    $accent={color}
+                    $fired={active}
+                    onClick={(e) => fireTestEvent(type, color, e.clientX, e.clientY)}
+                  >
+                    <PadLed $accent={color} $fired={active} />
+                    <span className="nowrap">{t("home.testPrefix", { label })}</span>
+                  </TriggerPad>
+                );
+              })}
+            </PadGrid>
+          </DevBar>
+        </PadCard>
+      )}
 
-      <LiquidSurface radius={22} style={{ margin: "16px 22px 12px", overflow: "hidden" }}>
-        <LogHead>
+      {/* ————————— Live Event Stream ————————— */}
+      <LogCard>
+        <TimelineHead>
           <Rows3 size={15} />
           <b>{t("home.logTitle")}</b>
-        </LogHead>
-        <LogBody>
-          {log.length === 0 && <Empty>{t("home.logEmpty")}</Empty>}
+          {log.length > 0 && <TimelineCount>{log.length}</TimelineCount>}
+        </TimelineHead>
+        <TimelineBody>
+          {log.length === 0 && <EmptyText style={{ padding: "8px 2px" }}>{t("home.logEmpty")}</EmptyText>}
           {log.map((e, i) => (
-            <LogRow key={i} tone={e.kind}>
+            <TimelineItem key={`${e.ts}-${i}`} $tone={e.kind} $fresh={i === 0}>
+              <span className="node" />
               <time>{dayjs(e.ts).format("HH:mm:ss")}</time>
               <span className="kind">{e.kind.toUpperCase()}</span>
-              <span>{e.message}</span>
-            </LogRow>
+              <span className="msg">{e.message}</span>
+            </TimelineItem>
           ))}
-        </LogBody>
-      </LiquidSurface>
-    </div>
+        </TimelineBody>
+      </LogCard>
+    </StoryStage>
   );
 }
 
-/* ————————————————————————— Hero ————————————————————————— */
+/* ————————————————————————— Cream Vinyl Showcase Hero ————————————————————————— */
 
-const fadeUp = keyframes`
-  from { opacity: 0; transform: translateY(10px); filter: blur(4px); }
-  to   { opacity: 1; transform: none; filter: blur(0); }
+const HeroDeck = styled.section`
+  margin: 24px 0 22px;
+  padding: 28px 34px;
+  border-radius: 22px;
+  background: #f4f1e8;
+  color: #101114;
+  border: 2.5px solid #000000;
+  box-shadow: 6px 6px 0 #000000;
+  display: grid;
+  grid-template-columns: 236px minmax(0, 1fr);
+  align-items: center;
+  gap: 36px;
+
+  @media (max-width: 860px) {
+    grid-template-columns: 1fr;
+    gap: 22px;
+  }
 `;
 
-const Hero = styled(LiquidSurface)`
+const SpinningCd = styled.span<{ $live: boolean }>`
+  position: absolute;
+  top: 8px;
+  right: -38px;
+  width: 182px;
+  height: 182px;
+  border-radius: 50%;
+  background: conic-gradient(from 0deg, #1b1d22, #3c404d, #17191e, #4e5464, #1b1d22);
+  border: 2.5px solid #000000;
+  display: grid;
+  place-items: center;
+  animation: spin-slow 9s linear infinite;
+  animation-play-state: ${({ $live }) => ($live ? "running" : "paused")};
+  transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+
+  &::after {
+    content: "";
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+    background: #d8ff00;
+    border: 2.5px solid #000000;
+  }
+`;
+
+const SleeveStage = styled.button`
   position: relative;
-  margin: 14px 14px 0;
-  height: clamp(300px, 36vh, 388px);
-  overflow: hidden;
-  isolation: isolate;
+  width: 198px;
+  height: 198px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  text-align: left;
+
+  &:hover ${SpinningCd} {
+    right: -46px;
+  }
 `;
 
-const HeroInner = styled.div`
+const SleeveArt = styled.div`
   position: relative;
   z-index: 2;
-  height: 100%;
-  display: flex;
-  align-items: flex-end;
-  padding: 24px 26px;
+  width: 198px;
+  height: 198px;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 2.5px solid #000000;
+  box-shadow: 5px 5px 0 #000000;
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
 `;
 
-const Lead = styled.div`
-  max-width: 430px;
-  animation: ${fadeUp} 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+const PlayCorner = styled.span<{ $live: boolean }>`
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: ${({ $live }) => ($live ? "#ff5a1f" : "#d8ff00")};
+  color: ${({ $live }) => ($live ? "#ffffff" : "#101114")};
+  border: 2px solid #000000;
+  box-shadow: 2px 2px 0 #000000;
+  display: grid;
+  place-items: center;
+`;
+
+const HeroCopy = styled.div`
+  min-width: 0;
   h1 {
-    margin-top: 10px;
+    margin-top: 12px;
     font-family: ${({ theme }) => theme.fontDisplay};
-    font-size: clamp(30px, 3.1vw, 46px);
-    line-height: 0.92;
-    font-weight: 800;
-    letter-spacing: -0.035em;
-    text-transform: uppercase;
-    color: #f8fbff;
-    text-shadow: 0 10px 40px rgba(0, 0, 0, 0.55);
+    font-size: clamp(26px, 3vw, 38px);
+    line-height: 1.15;
+    font-weight: 900;
+    letter-spacing: -0.03em;
+    color: #101114;
     em {
       font-style: normal;
-      background: linear-gradient(
-        100deg,
-        ${({ theme }) => theme.accent},
-        ${({ theme }) => theme.accent2} 58%,
-        ${({ theme }) => theme.accentWarm}
-      );
-      -webkit-background-clip: text;
-      -webkit-text-fill-color: transparent;
-      filter: drop-shadow(0 0 20px rgba(125, 242, 197, 0.32));
+      display: inline-block;
+      padding: 0 8px;
+      border-radius: 8px;
+      background: #d8ff00;
+      border: 2px solid #000000;
+      box-shadow: 3px 3px 0 #000000;
+      color: #101114;
     }
   }
 `;
 
-const Kicker = styled.div`
-  display: flex;
+const StatusRow = styled.div`
+  display: inline-flex;
   align-items: center;
-  gap: 10px;
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.2em;
+  flex-wrap: wrap;
+  gap: 8px;
+`;
+
+const KickerBadge = styled.span`
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: #101114;
+  color: #d8ff00;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: rgba(226, 236, 255, 0.72);
-  .pulse {
+  i {
     width: 6px;
     height: 6px;
     border-radius: 50%;
-    background: ${({ theme }) => theme.accent};
-    box-shadow: 0 0 10px ${({ theme }) => theme.accent};
-    animation: dot-breathe 2.6s ease-in-out infinite;
+    background: #d8ff00;
   }
 `;
 
-const Story = styled.p`
-  margin-top: 12px;
-  font-size: 13px;
-  line-height: 1.62;
-  max-width: 392px;
-  color: rgba(200, 212, 236, 0.88);
+const LiveTrackTag = styled.span`
+  max-width: 220px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #ff5a1f;
+  color: #ffffff;
+  border: 1.5px solid #000000;
+  font-size: 11px;
+  font-weight: 800;
 `;
 
-const Actions = styled.div`
+const HeroSub = styled.p`
+  margin-top: 10px;
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1.6;
+  max-width: 520px;
+  color: #4a4740;
+`;
+
+const HeroActions = styled.div`
   display: flex;
+  flex-wrap: wrap;
   gap: 10px;
   margin-top: 18px;
-  /* the glass layer sits behind the label: keep the buttons above the deck art */
-  position: relative;
-  z-index: 3;
 `;
 
-/** The deck: a glass turntable drawn behind the copy. */
-const Deck = styled.div`
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  pointer-events: none;
-`;
+/* ————————————————————————— Session & Active Crate ————————————————————————— */
 
-const Halo = styled.div`
-  position: absolute;
-  right: -6%;
-  top: -34%;
-  width: 62%;
-  aspect-ratio: 1;
-  border-radius: 50%;
-  background:
-    radial-gradient(closest-side, rgba(125, 242, 197, 0.24), transparent 72%),
-    radial-gradient(closest-side at 70% 30%, rgba(139, 141, 255, 0.28), transparent 70%);
-  filter: blur(18px);
-`;
-
-const spinSlow = keyframes`
-  to { transform: rotate(360deg); }
-`;
-
-const Disc = styled.div<{ $spin?: boolean }>`
-  position: absolute;
-  right: -52px;
-  top: 50%;
-  width: min(330px, 42vh);
-  aspect-ratio: 1;
-  margin-top: calc(min(330px, 42vh) / -2);
-  border-radius: 50%;
-  transform-origin: 50% 50%;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  background:
-    radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0.12) 0 1.2%, transparent 1.6%),
-    repeating-radial-gradient(
-      circle at 50% 50%,
-      rgba(255, 255, 255, 0.10) 0 1px,
-      rgba(255, 255, 255, 0) 1px 6px
-    ),
-    conic-gradient(
-      from 214deg,
-      rgba(125, 242, 197, 0.34),
-      rgba(139, 141, 255, 0.30) 38%,
-      rgba(255, 162, 107, 0.22) 62%,
-      rgba(125, 242, 197, 0.34)
-    ),
-    radial-gradient(closest-side, #0a0e1c, #05070f 72%, #0b1024);
-  box-shadow:
-    inset 0 0 70px rgba(0, 0, 0, 0.72),
-    0 40px 90px rgba(0, 0, 0, 0.55),
-    0 0 0 1px rgba(255, 255, 255, 0.06);
-  animation: ${spinSlow} ${({ $spin }) => ($spin ? "9s" : "38s")} linear infinite;
-
-  .ring {
-    position: absolute;
-    inset: 8%;
-    border-radius: 50%;
-    border: 1px solid rgba(255, 255, 255, 0.09);
-  }
-  .label {
-    position: absolute;
-    inset: 36%;
-    border-radius: 50%;
-    display: grid;
-    place-items: center;
-    background: conic-gradient(from 140deg, #7df2c5, #8b8dff 52%, #ffa26b 88%, #7df2c5);
-    box-shadow:
-      inset 0 2px 6px rgba(255, 255, 255, 0.5),
-      0 0 42px rgba(125, 242, 197, 0.3);
-    em {
-      font-style: normal;
-      font-size: 26px;
-      color: #052018;
-      text-shadow: 0 1px 0 rgba(255, 255, 255, 0.35);
-    }
-  }
-  .hole {
-    position: absolute;
-    width: 8%;
-    height: 8%;
-    border-radius: 50%;
-    background: #05070f;
-    box-shadow: inset 0 0 6px rgba(0, 0, 0, 0.9), 0 0 0 1px rgba(255, 255, 255, 0.18);
+const BentoGrid = styled.section`
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-items: stretch;
+  @media (max-width: 860px) {
+    grid-template-columns: 1fr;
   }
 `;
 
-
-const float = keyframes`
-  0%, 100% { transform: translateY(0) rotate(-6deg); opacity: 0.35; }
-  50%      { transform: translateY(-14px) rotate(6deg); opacity: 0.85; }
+const MetricCard = styled(Card)`
+  display: flex;
+  flex-direction: column;
 `;
-
-const Floating = styled.span<{ delay: number }>`
-  position: absolute;
-  color: ${({ theme }) => theme.accent};
-  filter: drop-shadow(0 0 8px rgba(125, 242, 197, 0.7));
-  animation: ${float} 7s ease-in-out infinite;
-  animation-delay: ${({ delay }) => delay}s;
-`;
-
-/* ————————————————————————— Cards ————————————————————————— */
 
 const CardHead = styled.div`
-  display: flex; align-items: center; gap: 8px;
-  color: ${({ theme }) => theme.textSoft}; font-size: 13px; font-weight: 600;
-  margin-bottom: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 16px;
 `;
 
-const StatGrid = styled.div`
-  display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px;
+const CardLabel = styled.div`
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 800;
+  color: ${({ theme }) => theme.text};
+  svg { color: #d8ff00; }
 `;
 
-const SessionFoot = styled.div`
-  display: flex; align-items: center; gap: 22px;
-  margin-top: 16px; padding-top: 16px;
-  border-top: 1px dashed ${({ theme }) => theme.borderSoft};
+const JumpPill = styled.button`
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: 2px solid #000000;
+  background: #262932;
+  color: #f6f4ee;
+  font-size: 11px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 2px 2px 0 #000000;
+  transition: transform 0.1s ease, box-shadow 0.1s ease, background 0.14s ease, color 0.14s ease;
+  &:hover {
+    background: #d8ff00;
+    color: #101114;
+    transform: translate(-1px, -1px);
+    box-shadow: 3px 3px 0 #000000;
+  }
 `;
 
-/** Win-rate donut: conic aurora arc with a glass core. */
-const Ring = styled.div<{ $deg: number }>`
-  width: 78px; height: 78px; flex: 0 0 auto;
+const SessionBody = styled.div`
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  @media (max-width: 520px) {
+    flex-direction: column;
+    align-items: stretch;
+  }
+`;
+
+const WinRing = styled.div<{ $deg: number }>`
+  width: 94px;
+  height: 94px;
+  flex: 0 0 auto;
   border-radius: 50%;
-  padding: 4px;
+  padding: 6px;
+  border: 2px solid #000000;
   background: conic-gradient(
     from -90deg,
-    #7df2c5 0deg,
-    #8b8dff ${({ $deg }) => $deg}deg,
-    rgba(255,255,255,0.08) ${({ $deg }) => $deg}deg,
-    rgba(255,255,255,0.08) 360deg
+    #d8ff00 0deg,
+    #ff5a1f ${({ $deg }) => $deg}deg,
+    #262932 ${({ $deg }) => $deg}deg,
+    #262932 360deg
   );
-  box-shadow: 0 0 26px rgba(125,242,197,0.16), inset 0 1px 0 rgba(255,255,255,0.2);
-  .hole {
-    width: 100%; height: 100%; border-radius: 50%;
-    background: rgba(8, 11, 20, 0.88);
-    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+  .core {
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+    background: #111215;
+    border: 2px solid #000000;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1px;
     b {
-      font-family: ${({ theme }) => theme.fontDisplay}; font-size: 17px; font-weight: 800;
-      background: linear-gradient(180deg, #ffffff, #9fe9d0);
-      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+      font-family: ${({ theme }) => theme.fontDisplay};
+      font-size: 18px;
+      font-weight: 900;
+      font-variant-numeric: tabular-nums;
+      color: #f6f4ee;
     }
-    span { font-size: 8.5px; letter-spacing: .08em; color: ${({ theme }) => theme.textDim}; }
+    span {
+      font-size: 8.5px;
+      font-weight: 700;
+      color: ${({ theme }) => theme.textDim};
+    }
   }
 `;
 
-const MiniStats = styled.div`
-  flex: 1; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px;
-  div {
-    display: flex; flex-direction: column; gap: 2px;
-    padding: 10px 12px;
-    border-radius: ${({ theme }) => theme.radiusSm};
-    background: ${({ theme }) => theme.glass};
-    border: 1px solid ${({ theme }) => theme.borderSoft};
-    box-shadow: inset 0 1px 0 rgba(255,255,255,0.10);
-    b { font-family: ${({ theme }) => theme.fontDisplay}; font-size: 17px; font-weight: 700; }
-    span { font-size: 9.5px; letter-spacing: .06em; color: ${({ theme }) => theme.textDim}; text-transform: uppercase; }
-  }
+const StatTiles = styled.div`
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
 `;
 
-const Stat = styled.div<{ tone: "ok" | "bad" | "accent" }>`
-  display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
-  padding: 12px 14px;
-  border-radius: ${({ theme }) => theme.radiusSm};
-  background: ${({ theme }) => theme.glass};
-  border: 1px solid ${({ theme }) => theme.glassBorder};
-  box-shadow: inset 0 1px 0 rgba(255,255,255,0.14);
+const StatTile = styled.div<{ $tone: "ok" | "bad" | "accent" }>`
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 13px;
+  border-radius: 11px;
+  background: #22252d;
+  border: 2px solid #000000;
+  span {
+    font-size: 11.5px;
+    font-weight: 700;
+    color: ${({ theme }) => theme.textSoft};
+  }
   b {
-    font-size: 28px; font-weight: 800; font-family: ${({ theme }) => theme.fontDisplay};
-    background: linear-gradient(180deg, ${({ theme, tone }) =>
-      tone === "ok" ? "#8bf5bb, #3ecf87" :
-      tone === "bad" ? "#ff9cb2, #ff5c7a" :
-      "#a5f7d9, #6df2c5"});
-    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    font-family: ${({ theme }) => theme.fontDisplay};
+    font-size: 20px;
+    font-weight: 900;
+    font-variant-numeric: tabular-nums;
+    color: ${({ $tone }) =>
+      $tone === "ok" ? "#d8ff00" : $tone === "bad" ? "#ff4655" : "#ff5a1f"};
   }
-  span { color: ${({ theme }) => theme.textDim}; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; }
 `;
 
-const BoxName = styled.div`
+const SubStrip = styled.div`
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1.5px solid rgba(255, 255, 255, 0.08);
+  div {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 7px 11px;
+    border-radius: 9px;
+    background: #14161b;
+    border: 1.5px solid #000000;
+    span {
+      font-size: 11px;
+      font-weight: 600;
+      color: ${({ theme }) => theme.textDim};
+      white-space: nowrap;
+    }
+    b {
+      font-family: ${({ theme }) => theme.fontDisplay};
+      font-size: 14px;
+      font-weight: 900;
+      font-variant-numeric: tabular-nums;
+      color: #f6f4ee;
+    }
+  }
+`;
+
+const BoxBody = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  flex: 1;
+`;
+
+const BoxTitle = styled.div`
   font-family: ${({ theme }) => theme.fontDisplay};
-  font-size: 22px; font-weight: 800; letter-spacing: .02em; margin-bottom: 12px;
-  background: linear-gradient(90deg, ${({ theme }) => theme.text}, ${({ theme }) => theme.accentWarm});
-  -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+  font-size: 21px;
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  color: #f6f4ee;
 `;
 
-const RuleTicks = styled.div`
-  display: flex; flex-direction: column; gap: 7px;
-  span { display: flex; align-items: center; gap: 9px; font-size: 13px; color: ${({ theme }) => theme.textSoft}; }
+const RuleChips = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 `;
 
-const Empty = styled.div`
-  color: ${({ theme }) => theme.textDim}; font-size: 13px; padding: 8px 0;
+const RuleChipBtn = styled.button<{ $fired: boolean }>`
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 13px;
+  border-radius: 10px;
+  background: ${({ $fired }) => ($fired ? "#d8ff00" : "#262932")};
+  border: 2px solid #000000;
+  box-shadow: ${({ $fired }) => ($fired ? "1px 1px 0 #000000" : "3px 3px 0 #000000")};
+  font-size: 12px;
+  font-weight: 800;
+  color: ${({ $fired }) => ($fired ? "#101114" : "#f6f4ee")};
+  transition: transform 0.1s ease, box-shadow 0.1s ease, background 0.14s ease;
+  svg {
+    color: ${({ $fired }) => ($fired ? "#101114" : "#d8ff00")};
+    flex: 0 0 auto;
+  }
+  &:hover {
+    transform: translate(-1px, -1px);
+    box-shadow: 4px 4px 0 #d8ff00;
+    border-color: #d8ff00;
+  }
+  &:active {
+    transform: translate(2px, 2px);
+    box-shadow: 1px 1px 0 #000000;
+  }
 `;
 
-const DevBar = styled.div`
-  border-radius: 14px;
+const MoreBtn = styled.button`
+  padding: 7px 12px;
+  border-radius: 10px;
+  border: 2px dashed #3d414e;
+  background: transparent;
+  color: ${({ theme }) => theme.textSoft};
+  font-size: 12px;
+  font-weight: 800;
+  &:hover {
+    border-color: #d8ff00;
+    color: #d8ff00;
+  }
 `;
+
+const EmptyBox = styled.div`
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+`;
+
+const SetupSteps = styled.div`
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+`;
+
+const SetupStep = styled.button<{ $done: boolean }>`
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 2px solid #000000;
+  background: ${({ $done }) => ($done ? "#262b1c" : "#22252d")};
+  color: #f6f4ee;
+  font-size: 12px;
+  font-weight: 700;
+  text-align: left;
+  box-shadow: 2px 2px 0 #000000;
+  span { flex: 1; min-width: 0; }
+  svg { color: #d8ff00; flex: 0 0 auto; }
+  &:hover {
+    border-color: #d8ff00;
+    transform: translate(-1px, -1px);
+    box-shadow: 3px 3px 0 #d8ff00;
+  }
+`;
+
+const StepDot = styled.i<{ $done: boolean }>`
+  font-style: normal;
+  width: 22px;
+  height: 22px;
+  flex: 0 0 auto;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  font-weight: 900;
+  border: 1.5px solid #000000;
+  background: ${({ $done }) => ($done ? "#d8ff00" : "#111215")};
+  color: ${({ $done }) => ($done ? "#101114" : "#f6f4ee")};
+`;
+
+const EmptyText = styled.div`
+  color: ${({ theme }) => theme.textDim};
+  font-size: 12.5px;
+  line-height: 1.6;
+`;
+
+/* ————————————————————————— Tactile Sampler Pad Deck ————————————————————————— */
+
+const PadCard = styled(Card)`
+  margin-top: 16px;
+  padding: 18px 20px;
+`;
+
+const DevBar = styled.div``;
 
 const DevHead = styled.div`
-  display: flex; align-items: center; gap: 8px; margin-bottom: 12px;
-  color: ${({ theme }) => theme.accentWarm}; font-size: 12px;
-  span { color: ${({ theme }) => theme.textDim}; font-weight: 400; margin-left: 4px; }
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+  color: #d8ff00;
+  font-size: 12.5px;
+  b { letter-spacing: 0.04em; font-weight: 900; }
+  span { color: ${({ theme }) => theme.textDim}; font-weight: 500; }
 `;
 
-const TestBtn = styled(Button).attrs({ variant: "ghost", size: "xs" })`
-  font-size: 10.5px; letter-spacing: 0.02em;
+const PadGrid = styled.div`
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 9px;
+  @media (max-width: 980px) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  @media (max-width: 620px) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 `;
 
-const TestRow = styled.div`
-  display: flex; flex-wrap: wrap; gap: 8px;
+const TriggerPad = styled.button<{ $accent: string; $fired: boolean }>`
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 11px;
+  border-radius: 10px;
+  border: 2px solid #000000;
+  background: ${({ $accent, $fired }) => ($fired ? $accent : "#22252d")};
+  color: ${({ $fired }) => ($fired ? "#101114" : "#f6f4ee")};
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  text-align: left;
+  box-shadow: ${({ $fired }) => ($fired ? "1px 1px 0 #000000" : "3px 3px 0 #000000")};
+  transform: ${({ $fired }) => ($fired ? "translate(2px, 2px)" : "none")};
+  transition: transform 0.1s ease, box-shadow 0.1s ease, border-color 0.12s ease, background 0.12s ease;
+
+  &:hover {
+    transform: translate(-1px, -1px);
+    border-color: ${({ $accent }) => $accent};
+    box-shadow: 4px 4px 0 ${({ $accent }) => $accent};
+  }
+  &:active {
+    transform: translate(2px, 2px);
+    box-shadow: 1px 1px 0 #000000;
+  }
 `;
 
-const LogHead = styled.div`
-  display: flex; align-items: center; gap: 8px;
-  padding: 12px 18px; color: ${({ theme }) => theme.textSoft}; font-size: 12px;
-  border-bottom: 1px solid ${({ theme }) => theme.borderSoft};
+const PadLed = styled.i<{ $accent: string; $fired: boolean }>`
+  width: 7px;
+  height: 7px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  border: 1px solid #000000;
+  background: ${({ $accent, $fired }) => ($fired ? "#101114" : $accent)};
 `;
 
-const LogBody = styled.div`
-  max-height: 260px; overflow-y: auto; padding: 6px 14px; font-family: ${({ theme }) => theme.fontBody};
+/* ————————————————————————— Live Event Stream ————————————————————————— */
+
+const LogCard = styled(Card)`
+  margin-top: 16px;
+  padding: 18px 20px;
 `;
 
-const LogRow = styled.div<{ tone: string }>`
-  display: grid; grid-template-columns: 70px 64px 1fr; gap: 10px; align-items: center;
-  padding: 7px 4px; font-size: 12px; border-bottom: 1px solid ${({ theme }) => theme.borderSoft};
-  &:last-child { border-bottom: none; }
-  time { color: ${({ theme }) => theme.textDim}; font-variant-numeric: tabular-nums; }
+const TimelineHead = styled.div`
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: ${({ theme }) => theme.text};
+  margin-bottom: 10px;
+  svg { color: #ff5a1f; }
+`;
+
+const TimelineCount = styled.span`
+  margin-left: auto;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  background: #d8ff00;
+  color: #101114;
+  border: 1.5px solid #000000;
+`;
+
+const TimelineBody = styled.div`
+  max-height: 210px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+`;
+
+const TimelineItem = styled.div<{ $tone: string; $fresh?: boolean }>`
+  display: grid;
+  grid-template-columns: 12px 64px 66px 1fr;
+  gap: 10px;
+  align-items: center;
+  padding: 7px 10px;
+  border-radius: 9px;
+  font-size: 12px;
+  background: ${({ $fresh }) => ($fresh ? "#22252d" : "transparent")};
+  border: 1.5px solid ${({ $fresh }) => ($fresh ? "#000000" : "transparent")};
+  &:hover { background: #22252d; }
+  .node {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: ${({ $tone }) =>
+      $tone === "event"
+        ? "#d8ff00"
+        : $tone === "rule"
+          ? "#ffbe2e"
+          : $tone === "audio"
+            ? "#ff5a1f"
+            : "#7c8190"};
+  }
+  time {
+    color: ${({ theme }) => theme.textDim};
+    font-family: ${({ theme }) => theme.fontMono};
+    font-variant-numeric: tabular-nums;
+    font-size: 11px;
+  }
   .kind {
-    font-weight: 700; font-size: 10px; letter-spacing: .04em;
-    color: ${({ theme, tone }) =>
-      tone === "event" ? theme.accent : tone === "rule" ? theme.warning : tone === "audio" ? theme.success : theme.textDim};
+    font-weight: 800;
+    font-size: 10px;
+    letter-spacing: 0.05em;
+    color: ${({ $tone }) =>
+      $tone === "event"
+        ? "#d8ff00"
+        : $tone === "rule"
+          ? "#ffbe2e"
+          : $tone === "audio"
+            ? "#ff5a1f"
+            : "#7c8190"};
+  }
+  .msg {
+    color: ${({ theme }) => theme.textSoft};
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 `;
 

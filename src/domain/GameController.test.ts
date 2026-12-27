@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { GameController, type LogEntry, type AssetPlayInfo } from "./GameController";
-import type { GmBridge, MediaFile } from "../bridge";
+import type { Cs2InstallResult, GmBridge, MediaFile } from "../bridge";
 import type { AudioBackend, PlayHandle, PlaybackProgress } from "@core/audio/AudioBackend";
 import type { AudioAsset } from "@core/library/AudioAsset";
 import type { Rule } from "@core/rules/Rule";
@@ -55,6 +55,27 @@ class FakeBridge implements GmBridge {
   pickDirectory = async () => null;
   pickImage = async () => null;
   scanDirectory = async () => [] as MediaFile[];
+  updateState = async () => ({ phase: "unsupported" as const, currentVersion: "test" });
+  checkUpdate = async () => this.updateState();
+  downloadUpdate = async () => this.updateState();
+  installUpdate = async () => false;
+  onUpdateState = () => () => void 0;
+  macroStatus = async () => ({
+    enabled: true,
+    active: true,
+    pauseReason: "none" as const,
+    registeredTriggers: [],
+    failedMacroIds: [],
+  });
+  macroSetSuspended = async () => null;
+  macroTest = async () => ({ ok: true });
+  onMacroStatus = () => () => void 0;
+  onMacroTriggered = () => () => void 0;
+  installCs2Config = async (): Promise<Cs2InstallResult> => ({
+    ok: false,
+    reason: "notFound",
+    searched: [],
+  });
   readAudioMeta = async () => ({});
   toMediaUrl = async (p: string) => `media://${p}`;
   exportJson = async () => true;
@@ -82,6 +103,11 @@ class FakeBridge implements GmBridge {
   onLcuRunning(cb: (running: boolean) => void): void {
     this.lcuRunningCb = cb;
   }
+  listCaptureWindows = async () => [] as { id: string; name: string; thumbnail: string }[];
+  selectCaptureSource = async (_id: string) => void 0;
+  valorantStatus = async () => ({ detected: false, safeMode: false });
+  onValorantWindow = (_cb: (status: { detected: boolean; safeMode: boolean }) => void) =>
+    () => void 0;
   onLog(): void {}
   appendLog = async () => void 0;
   openVideoFiles = async () => [] as MediaFile[];

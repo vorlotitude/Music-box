@@ -3,12 +3,12 @@ import {
   BrowserWindow,
   Tray,
   Menu,
-  shell,
   protocol,
   net,
   nativeImage,
   globalShortcut,
   screen,
+  session,
   type MenuItemConstructorOptions,
 } from "electron";
 import path from "node:path";
@@ -19,9 +19,57 @@ import { JsonStore } from "../store/JsonStore";
 import { GsiServer } from "../gsi/GsiServer";
 import { ProcessMonitor } from "../game/processMonitor";
 import { LcuClient } from "../game/LcuClient";
+import { ValorantWindowMonitor } from "../game/valorantMonitor";
+import {
+  listCaptureWindows,
+  resolveSelectedCaptureSource,
+  setCaptureSourceId,
+} from "../game/captureSources";
+import {
+  boundsEqual,
+  clampFloatingBounds,
+  defaultFloatingBounds,
+  parseFloatingConfig,
+  type Rect,
+} from "../game/floatingWindow";
 import { registerIpcHandlers, appendFileLog } from "../ipc";
+import { initUpdater, registerUpdaterIpc } from "./updater";
+import { MacroManager } from "../macro/MacroManager";
+import { WinKeySender } from "../macro/keySender";
 
 const DEV_URL = process.env.GMB_DEV_URL || "http://localhost:5173";
+
+/**
+ * LOCKED = a packaged build handed to someone else.
+ *
+ * A packaged app must not expose the development surface: no DevTools, no
+ * application menu (its "Toggle Developer Tools" item), no dev-server URL
+ * override, no remote-debugging switch, no outbound network. Everything below
+ * keys off this single flag so `npm run dev:app` keeps its full tooling.
+ */
+const LOCKED = app.isPackaged;
+/** Dev-server mode is only honoured by an unpackaged build. */
+const DEV_MODE = !LOCKED && process.env.GMB_DEV === "1";
+
+// A debugging port/inspector would hand the renderer's whole IPC surface (store
+// read/write, file dialogs) to anyone who can type a command line. Refuse to
+// start rather than silently opening that door.
+if (LOCKED) {
+  const FORBIDDEN = [
+    "--inspect",
+    "--inspect-brk",
+    "--inspect-port",
+    "--remote-debugging-port",
+    "--remote-debugging-pipe",
+  ];
+  const hit = process.argv.find((arg) =>
+    FORBIDDEN.some((flag) => arg === flag || arg.startsWith(`${flag}=`)),
+  );
+  if (hit) {
+    console.error(`Refusing to start with ${hit} in a packaged build.`);
+    app.exit(0);
+  }
+}
 
 // Single-instance: a second launch focuses the existing window instead of
 // starting a duplicate GSI listener / audio engine (Phase 2 §11).
@@ -33,12 +81,23 @@ if (!gotLock) {
 let mainWindow: BrowserWindow | null = null;
 /** Always-on-top manual soundboard window (lazily created, then hidden/shown). */
 let floatingWindow: BrowserWindow | null = null;
+/** Watchdog timer that keeps the floating window above fullscreen-windowed games. */
+let floatingTopmostTimer: NodeJS.Timeout | null = null;
+/** Remembered user bounds before a 4:3 resolution shrink clamped the window inward. */
+let floatingDesktopBounds: Rect | null = null;
+let floatingLastDisplayKey: string | null = null;
+let floatingInternalMove = false;
+let floatingDisplayListenersWired = false;
 let tray: Tray | null = null;
 let storeRef: JsonStore | null = null;
 
 // Live OS-facing state reflected into the tray menu (§2/§7).
 let reactPaused = false;
 let gameRunning = false;
+/** VALORANT presence drives the companion's safe mode (no overlay/hotkeys). */
+let valorantDetected = false;
+let valorantMonitor: ValorantWindowMonitor | null = null;
+let macroManager: MacroManager | null = null;
 
 function getWindow() {
   return mainWindow;
@@ -102,15 +161,24 @@ function createWindow(store: JsonStore): BrowserWindow {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      webviewTag: false,
+      // Locked builds cannot open DevTools at all (F12 is swallowed below too).
+      devTools: !LOCKED,
+      // Lets the preload tell the renderer to hide developer-only UI.
+      additionalArguments: LOCKED ? ["--gmb-locked"] : [],
     },
   });
 
   if (!launchMinimized) win.once("ready-to-show", () => win.show());
 
-  if (process.env.GMB_DEV === "1") {
+  if (DEV_MODE) {
     win.loadURL(process.env.GMB_DEV_URL || DEV_URL);
     win.webContents.openDevTools({ mode: "detach" });
   } else {
+    // The `locked` flag reaches the renderer through the preload
+    // (`--gmb-locked` in additionalArguments), never through the URL: a
+    // `?query` makes Chromium's asar resolver treat index.html as missing
+    // (ERR_FILE_NOT_FOUND, black window) and `#hash` belongs to HashRouter.
     win.loadFile(path.join(__dirname, "../../renderer/index.html"));
   }
 
@@ -132,12 +200,129 @@ function createWindow(store: JsonStore): BrowserWindow {
     }
   });
 
-  win.webContents.setWindowOpenHandler(({ url }) => {
-    shell.openExternal(url);
-    return { action: "deny" };
-  });
-
   return win;
+}
+
+function stopFloatingTopmostTimer(): void {
+  if (floatingTopmostTimer) {
+    clearInterval(floatingTopmostTimer);
+    floatingTopmostTimer = null;
+  }
+}
+
+/**
+ * Re-assert the highest OS topmost tier ("screen-saver") without stealing focus.
+ * Calling setAlwaysOnTop + moveTop keeps the soundboard above borderless /
+ * fullscreen-windowed games and the Windows taskbar after Alt-Tab or mode switches.
+ */
+function enforceFloatingTopmost(win: BrowserWindow): void {
+  if (win.isDestroyed() || !win.isVisible()) return;
+  try {
+    win.setAlwaysOnTop(true, "screen-saver", 1);
+    win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+    win.moveTop();
+  } catch {
+    /* window may be mid-close */
+  }
+}
+
+/**
+ * Keep the floating soundboard inside the active display bounds.
+ * Essential for 4:3 CS2 (e.g. 1280x960 / 1440x1080 on a 2560x1440 monitor),
+ * where switching resolution would otherwise push a right-docked window off-screen.
+ */
+function syncFloatingBounds(win: BrowserWindow, restoreIfExpanded = false): void {
+  if (win.isDestroyed()) return;
+  const cur = win.getBounds();
+  const display = screen.getDisplayMatching(cur) ?? screen.getPrimaryDisplay();
+  const target = display.bounds;
+  const key = `${target.x},${target.y},${target.width}x${target.height}`;
+
+  let candidate: Rect = cur;
+  if (
+    restoreIfExpanded &&
+    floatingDesktopBounds &&
+    floatingLastDisplayKey &&
+    floatingLastDisplayKey !== key &&
+    floatingDesktopBounds.x >= target.x &&
+    floatingDesktopBounds.y >= target.y &&
+    floatingDesktopBounds.x + floatingDesktopBounds.width <= target.x + target.width &&
+    floatingDesktopBounds.y + floatingDesktopBounds.height <= target.y + target.height
+  ) {
+    candidate = floatingDesktopBounds;
+  }
+
+  const clamped = clampFloatingBounds(candidate, target);
+  floatingLastDisplayKey = key;
+  if (!boundsEqual(cur, clamped)) {
+    floatingInternalMove = true;
+    try {
+      win.setBounds(clamped);
+    } finally {
+      floatingInternalMove = false;
+    }
+  }
+}
+
+function wireFloatingDisplayListeners(): void {
+  if (floatingDisplayListenersWired) return;
+  floatingDisplayListenersWired = true;
+  const onDisplayChange = () => {
+    const win = floatingWindow;
+    if (!win || win.isDestroyed()) return;
+    syncFloatingBounds(win, true);
+    const cfg = parseFloatingConfig(storeRef ? readSettings(storeRef) : undefined);
+    if (cfg.alwaysOnTop && win.isVisible()) {
+      enforceFloatingTopmost(win);
+    }
+  };
+  screen.on("display-metrics-changed", onDisplayChange);
+  screen.on("display-added", onDisplayChange);
+  screen.on("display-removed", onDisplayChange);
+}
+
+/** Apply persisted floating-window policy (topmost tier, non-focus, opacity, watchdog). */
+function applyFloatingPolicy(win: BrowserWindow | null): void {
+  stopFloatingTopmostTimer();
+  if (!win || win.isDestroyed()) return;
+  const cfg = parseFloatingConfig(storeRef ? readSettings(storeRef) : undefined);
+
+  try {
+    win.setOpacity(cfg.opacity);
+    win.setFocusable(!cfg.noFocus);
+  } catch {
+    /* ignore transient platform errors */
+  }
+
+  if (cfg.alwaysOnTop) {
+    win.setAlwaysOnTop(true, "screen-saver", 1);
+    win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+    if (win.isVisible()) {
+      win.moveTop();
+      floatingTopmostTimer = setInterval(() => {
+        const current = floatingWindow;
+        if (!current || current.isDestroyed() || !current.isVisible()) {
+          stopFloatingTopmostTimer();
+          return;
+        }
+        const liveCfg = parseFloatingConfig(storeRef ? readSettings(storeRef) : undefined);
+        if (!liveCfg.alwaysOnTop) {
+          stopFloatingTopmostTimer();
+          return;
+        }
+        enforceFloatingTopmost(current);
+      }, 800);
+      floatingTopmostTimer.unref?.();
+    }
+  } else {
+    win.setAlwaysOnTop(false);
+  }
+}
+
+function notifyFloatingRefresh(): void {
+  if (floatingWindow && !floatingWindow.isDestroyed()) {
+    floatingWindow.webContents.send("gmb:soundboard:refresh");
+  }
 }
 
 /**
@@ -147,20 +332,30 @@ function createWindow(store: JsonStore): BrowserWindow {
  */
 function createFloatingWindow(): BrowserWindow {
   if (floatingWindow && !floatingWindow.isDestroyed()) return floatingWindow;
-  const area = screen.getPrimaryDisplay().workArea;
+  wireFloatingDisplayListeners();
+
+  const cfg = parseFloatingConfig(storeRef ? readSettings(storeRef) : undefined);
+  const display = screen.getPrimaryDisplay();
+  const initial = floatingDesktopBounds
+    ? clampFloatingBounds(floatingDesktopBounds, display.bounds)
+    : defaultFloatingBounds(display.bounds);
+  floatingLastDisplayKey = `${display.bounds.x},${display.bounds.y},${display.bounds.width}x${display.bounds.height}`;
+
   const win = new BrowserWindow({
-    width: 300,
-    height: 460,
+    width: initial.width,
+    height: initial.height,
     minWidth: 240,
-    minHeight: 260,
-    x: area.x + area.width - 320,
-    y: area.y + 64,
+    minHeight: 240,
+    x: initial.x,
+    y: initial.y,
     show: false,
     frame: false,
     resizable: true,
-    alwaysOnTop: true,
+    fullscreenable: false,
+    alwaysOnTop: cfg.alwaysOnTop,
+    focusable: !cfg.noFocus,
     skipTaskbar: true,
-    backgroundColor: "#0a0a0c",
+    backgroundColor: "#15171c",
     title: "Soundboard",
     icon: appIcon(),
     webPreferences: {
@@ -168,15 +363,25 @@ function createFloatingWindow(): BrowserWindow {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
+      webviewTag: false,
+      devTools: !LOCKED,
+      additionalArguments: LOCKED ? ["--gmb-locked"] : [],
     },
   });
 
-  win.setAlwaysOnTop(true, "floating");
-  if (process.env.GMB_DEV === "1") {
+  if (cfg.alwaysOnTop) {
+    win.setAlwaysOnTop(true, "screen-saver", 1);
+    win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  }
+  win.setOpacity(cfg.opacity);
+
+  if (DEV_MODE) {
     win.loadURL(`${process.env.GMB_DEV_URL || DEV_URL}?floating=1`);
   } else {
+    // The floating window is the only one that needs a URL flag, and it never
+    // mounts HashRouter, so a fragment is safe here.
     win.loadFile(path.join(__dirname, "../../renderer/index.html"), {
-      query: { floating: "1" },
+      hash: "floating=1",
     });
   }
 
@@ -187,10 +392,44 @@ function createFloatingWindow(): BrowserWindow {
     },
   );
 
-  win.once("ready-to-show", () => win.show());
-  win.on("show", () => refreshTray());
-  win.on("hide", () => refreshTray());
+  win.once("ready-to-show", () => {
+    if (win.isDestroyed()) return;
+    const liveCfg = parseFloatingConfig(storeRef ? readSettings(storeRef) : undefined);
+    syncFloatingBounds(win);
+    if (liveCfg.noFocus) {
+      win.showInactive();
+    } else {
+      win.show();
+      win.focus();
+    }
+    applyFloatingPolicy(win);
+  });
+
+  win.on("show", () => {
+    syncFloatingBounds(win, true);
+    applyFloatingPolicy(win);
+    refreshTray();
+  });
+  win.on("hide", () => {
+    stopFloatingTopmostTimer();
+    refreshTray();
+  });
+  win.on("blur", () => {
+    const liveCfg = parseFloatingConfig(storeRef ? readSettings(storeRef) : undefined);
+    if (liveCfg.alwaysOnTop) enforceFloatingTopmost(win);
+  });
+  win.on("moved", () => {
+    if (!floatingInternalMove && !win.isDestroyed()) {
+      floatingDesktopBounds = win.getBounds();
+    }
+  });
+  win.on("resized", () => {
+    if (!floatingInternalMove && !win.isDestroyed()) {
+      floatingDesktopBounds = win.getBounds();
+    }
+  });
   win.on("closed", () => {
+    stopFloatingTopmostTimer();
     floatingWindow = null;
     refreshTray();
   });
@@ -200,10 +439,26 @@ function createFloatingWindow(): BrowserWindow {
 }
 
 function showFloatingWindow(): void {
+  // Safe mode: never place our always-on-top window above VALORANT.
+  if (valorantDetected) {
+    log("Soundboard overlay is disabled while VALORANT is running (safe mode).");
+    return;
+  }
+  const existed = !!floatingWindow && !floatingWindow.isDestroyed();
   const win = createFloatingWindow();
+  if (!existed) return;
+
+  const cfg = parseFloatingConfig(storeRef ? readSettings(storeRef) : undefined);
   if (win.isMinimized()) win.restore();
-  win.show();
-  win.focus();
+  syncFloatingBounds(win, true);
+  if (cfg.noFocus) {
+    win.showInactive();
+  } else {
+    win.show();
+    win.focus();
+  }
+  applyFloatingPolicy(win);
+  notifyFloatingRefresh();
 }
 
 function hideFloatingWindow(): void {
@@ -251,7 +506,16 @@ function refreshTray(): void {
     },
     {
       label: "Current Game",
-      submenu: [{ label: gameRunning ? "CS2 · Connected" : "CS2 · Not running", enabled: false }],
+      submenu: [
+        {
+          label: valorantDetected
+            ? "VALORANT · Detected (safe mode)"
+            : gameRunning
+              ? "CS2 · Connected"
+              : "CS2 · Not running",
+          enabled: false,
+        },
+      ],
     },
     {
       label: "Music Box",
@@ -265,6 +529,7 @@ function refreshTray(): void {
           }))
         : [{ label: "None enabled", enabled: false }],
     },
+    { label: "Hotkey Macros", click: () => { showWindow(win); sendCommand(win, { kind: "navigate", to: "/macros" }); } },
     { label: "Settings", click: () => { showWindow(win); sendCommand(win, { kind: "navigate", to: "/settings" }); } },
     { type: "separator" },
     { label: "Quit", click: () => { (app as any).isQuitting = true; app.quit(); } },
@@ -340,15 +605,60 @@ function applyLoginItem(store: JsonStore): void {
 function applyShortcuts(store: JsonStore): void {
   globalShortcut.unregisterAll();
   try {
-    if (readSettings(store).shortcutsEnabled === false) return;
-    globalShortcut.register("CommandOrControl+Shift+M", () => toggleWindow());
-    globalShortcut.register("CommandOrControl+Shift+P", () =>
-      sendCommand(mainWindow, { kind: "toggle-reaction" }),
-    );
-    globalShortcut.register("CommandOrControl+Shift+B", () => toggleFloatingWindow());
+    // Safe mode: hotkeys must not fire (or be registered at all) while
+    // VALORANT is running, so the companion can never inject input into it.
+    if (valorantDetected) {
+      macroManager?.setSafeMode(true);
+      return;
+    }
+    if (readSettings(store).shortcutsEnabled !== false) {
+      globalShortcut.register("CommandOrControl+Shift+M", () => toggleWindow());
+      globalShortcut.register("CommandOrControl+Shift+P", () =>
+        sendCommand(mainWindow, { kind: "toggle-reaction" }),
+      );
+      globalShortcut.register("CommandOrControl+Shift+B", () => toggleFloatingWindow());
+    }
   } catch {
     /* hotkey registration may fail on locked sessions; non-fatal */
   }
+  macroManager?.sync();
+}
+
+/**
+ * Apply/remove VALORANT safe mode as the game window appears or disappears.
+ *
+ * Passive capture is already hands-off, but two features could still sit above
+ * the game: global hotkeys and the always-on-top soundboard. Both are removed
+ * while VALORANT is up, then restored afterwards.
+ */
+function applyValorantPresence(detected: boolean): void {
+  if (detected === valorantDetected) return;
+  valorantDetected = detected;
+  macroManager?.setSafeMode(detected);
+  if (detected) {
+    globalShortcut.unregisterAll();
+    hideFloatingWindow();
+    log("VALORANT detected — safe mode: overlay and global hotkeys disabled.");
+  } else {
+    if (storeRef) applyShortcuts(storeRef);
+    log("VALORANT closed — safe mode off, hotkeys restored.");
+  }
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send("gmb:valorant-window", {
+      detected,
+      safeMode: detected,
+    });
+  }
+  refreshTray();
+}
+
+function startValorantMonitor(): void {
+  if (valorantMonitor) return;
+  valorantMonitor = new ValorantWindowMonitor(
+    (detected) => applyValorantPresence(detected),
+    (err) => log(`VALORANT window monitor: ${err.message}`),
+  );
+  valorantMonitor.start(5000);
 }
 
 // Mutable service refs created once in whenReady (Phase 3 background service).
@@ -432,7 +742,69 @@ protocol.registerSchemesAsPrivileged([
 
 app.setAppUserModelId("com.game.musicbox");
 
+/**
+ * Process-wide lockdown for packaged builds.
+ *
+ * - no application menu (removes Reload / Toggle Developer Tools)
+ * - every window: DevTools shortcuts swallowed, navigation confined to the
+ *   bundled renderer, webviews refused, popups denied
+ * - renderer permissions: only the window-capture flow the app actually uses
+ * - no outbound HTTP(S): the renderer has no business talking to the internet
+ */
+function hardenForDistribution(): void {
+  if (!LOCKED) return;
+
+  Menu.setApplicationMenu(null);
+
+  session.defaultSession.setPermissionRequestHandler((wc, permission, callback) => {
+    if (permission === "display-capture") return callback(true);
+    // Chromium keeps audio-output labels blank until the page holds a capture
+    // grant. The renderer grabs the mic for a few milliseconds to resolve the
+    // CABLE sink and stops it immediately; denying "media" here silently drops
+    // the virtual-mic route in packaged builds (blank labels -> sink NULL).
+    const local = wc.getURL().startsWith("file:");
+    callback(permission === "media" && local);
+  });
+  session.defaultSession.setPermissionCheckHandler(
+    (wc, permission) =>
+      permission === "display-capture" ||
+      (permission === "media" && (wc?.getURL().startsWith("file:") ?? false)),
+  );
+
+  // Fonts, audio and code are all bundled. Anything trying to leave the machine
+  // is either telemetry or an injection attempt — cancel it.
+  session.defaultSession.webRequest.onBeforeRequest(
+    { urls: ["http://*/*", "https://*/*"] },
+    (_details, callback) => callback({ cancel: true }),
+  );
+
+  const entry = pathToFileURL(path.join(__dirname, "../../renderer/index.html")).toString();
+  const isAppUrl = (url: string) => url.split("#")[0].split("?")[0] === entry;
+
+  app.on("web-contents-created", (_event, contents) => {
+    contents.setWindowOpenHandler(() => ({ action: "deny" }));
+    contents.on("will-attach-webview", (event) => event.preventDefault());
+    contents.on("will-navigate", (event, url) => {
+      if (!isAppUrl(url)) event.preventDefault();
+    });
+    contents.on("will-redirect", (event, url) => {
+      if (!isAppUrl(url)) event.preventDefault();
+    });
+    contents.on("before-input-event", (event, input) => {
+      const key = (input.key || "").toLowerCase();
+      const mod = input.control || input.meta;
+      const devtoolsChord = mod && input.shift && (key === "i" || key === "j" || key === "c");
+      const blocked =
+        key === "f12" || key === "f5" || devtoolsChord || (mod && (key === "u" || key === "r"));
+      if (blocked) event.preventDefault();
+    });
+    contents.on("devtools-opened", () => contents.closeDevTools());
+  });
+}
+
 app.whenReady().then(async () => {
+  hardenForDistribution();
+
   protocol.handle("appmedia", async (req) => {
     try {
       const url = new URL(req.url);
@@ -444,7 +816,7 @@ app.whenReady().then(async () => {
       // Only a window loaded from the Vite dev server has an http origin; the
       // packaged/dev-app window is loaded from file:// and sends "null".
       const allowedOrigin =
-        process.env.GMB_DEV === "1" ? new URL(process.env.GMB_DEV_URL || DEV_URL).origin : "null";
+        DEV_MODE ? new URL(process.env.GMB_DEV_URL || DEV_URL).origin : "null";
       // XHR/media requests from a file:// page may omit Origin entirely; the
       // authorizedMedia whitelist already gates which files can be served.
       if (origin && origin !== allowedOrigin) return new Response("forbidden", { status: 403 });
@@ -476,8 +848,62 @@ app.whenReady().then(async () => {
 
   applyLoginItem(store);
 
+  // Window capture is restricted to the exact source the user picked in the
+  // calibration UI. Nothing else can be captured by the renderer.
+  session.defaultSession.setDisplayMediaRequestHandler(async (_request, callback) => {
+    try {
+      const source = await resolveSelectedCaptureSource();
+      if (source) {
+        callback({ video: source });
+        return;
+      }
+    } catch (e) {
+      log(`Display capture: ${(e as Error).message}`);
+    }
+    callback({});
+  });
+
   mainWindow = createWindow(store);
   createTray(mainWindow);
+  initUpdater(mainWindow, {
+    onBeforeInstallQuit: () => {
+      stopFloatingTopmostTimer();
+      if (floatingWindow && !floatingWindow.isDestroyed()) {
+        floatingWindow.destroy();
+        floatingWindow = null;
+      }
+    },
+  });
+  registerUpdaterIpc();
+
+  const winKeySender = new WinKeySender(log);
+  macroManager = new MacroManager({
+    store,
+    // On Windows use WH_KEYBOARD_LL via WinKeySender so in-game triggers fire
+    // reliably even while holding Shift to walk or in fullscreen DirectX games.
+    shortcutApi: process.platform === "win32" ? winKeySender : globalShortcut,
+    sender: winKeySender,
+    onStatus: (status) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send("gmb:macro-status", status);
+      }
+    },
+    onTriggered: (info) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send("gmb:macro-triggered", info);
+      }
+    },
+    log,
+  });
+
+  const wireFocusToMacros = (win: BrowserWindow) => {
+    win.on("focus", () => macroManager?.setMainWindowFocused(true));
+    win.on("blur", () => macroManager?.setMainWindowFocused(false));
+    win.on("hide", () => macroManager?.setMainWindowFocused(false));
+    win.on("minimize", () => macroManager?.setMainWindowFocused(false));
+    macroManager?.setMainWindowFocused(win.isFocused());
+  };
+  wireFocusToMacros(mainWindow);
 
   registerIpcHandlers({
     store,
@@ -491,28 +917,64 @@ app.whenReady().then(async () => {
     onSettingsChanged: () => {
       applyLoginItem(storeRef!);
       applyShortcuts(storeRef!);
+      applyFloatingPolicy(floatingWindow);
+      notifyFloatingRefresh();
       if (monitoringStarted) stopMonitoring();
       applyMonitoring(storeRef!);
       refreshTray();
     },
+    onAssetsChanged: () => notifyFloatingRefresh(),
     setReactPaused: (paused: boolean) => {
       reactPaused = paused;
       refreshTray();
     },
+    listCaptureWindows: () => listCaptureWindows(),
+    selectCaptureSource: (id: string) => setCaptureSourceId(id),
+    getValorantStatus: () => ({
+      detected: valorantDetected,
+      safeMode: valorantDetected,
+    }),
+    onMacrosChanged: () => macroManager?.sync(),
+    getMacroStatus: () =>
+      macroManager?.getStatus() ?? {
+        enabled: true,
+        active: false,
+        pauseReason: "disabled",
+        registeredTriggers: [],
+        failedMacroIds: [],
+      },
+    setMacroRecordingSuspended: (suspended: boolean) =>
+      macroManager?.setRecordingSuspended(suspended),
+    testMacro: (input) =>
+      macroManager
+        ? macroManager.testMacro(input)
+        : Promise.resolve({ ok: false, error: "Macro engine unavailable" }),
   });
 
   applyShortcuts(store);
   applyMonitoring(store);
+  startValorantMonitor();
 
   app.on("activate", () => {
-    if (storeRef && BrowserWindow.getAllWindows().length === 0) mainWindow = createWindow(storeRef);
-    else if (mainWindow && !mainWindow.isDestroyed()) showWindow(mainWindow);
+    if (storeRef && BrowserWindow.getAllWindows().length === 0) {
+      mainWindow = createWindow(storeRef);
+      wireFocusToMacros(mainWindow);
+    } else if (mainWindow && !mainWindow.isDestroyed()) showWindow(mainWindow);
   });
 });
 
 app.on("before-quit", () => {
   (app as any).isQuitting = true;
+  stopFloatingTopmostTimer();
+  if (floatingWindow && !floatingWindow.isDestroyed()) {
+    floatingWindow.destroy();
+    floatingWindow = null;
+  }
   stopMonitoring();
+  try { valorantMonitor?.stop(); } catch { /* noop */ }
+  valorantMonitor = null;
+  try { macroManager?.dispose(); } catch { /* noop */ }
+  macroManager = null;
   globalShortcut.unregisterAll();
 });
 

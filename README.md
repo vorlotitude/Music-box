@@ -179,6 +179,81 @@ without any crash, which verifies the
 
 ---
 
+## Shipping a release & pushing updates
+
+Shipped builds update themselves through **electron-updater + NSIS**. The whole
+flow is designed so one person can publish a new version and every installed
+copy can pick it up without reinstalling.
+
+### Where updates come from
+
+`electron-builder.config.js` → `publish[0].url`. The app reads it from
+`resources/app-update.yml` at runtime, which `build/write-update-config.js`
+writes during packaging. Any static HTTPS folder that serves these two files
+works:
+
+```
+latest.yml
+Game-Music-Box-Setup-<version>.exe
+```
+
+A public GitHub repo's `releases/latest/download/` URL behaves exactly like such
+a folder, which is why the config points there by default. **Point it at your own
+repo (or object storage) before handing builds out** — the current value is a
+placeholder.
+
+> The feed URL lives inside the package, not in a local config file. That is
+> deliberate: if the URL were user-writable, anything able to edit a text file
+> could redirect updates to an arbitrary executable.
+
+### Release checklist
+
+```bash
+# 1. bump the version (this is what clients compare against)
+npm version patch --no-git-tag-version
+
+# 2. build + package (--dir, so the exe can still be stamped)
+npm run build:renderer && npm run build:electron
+npx electron-builder --dir --config electron-builder.config.js --config.directories.output=release-vN
+
+# 3. stamp icon, then flip fuses (order matters: both rewrite the exe)
+node build/stamp-icon.js "release-vN/win-unpacked/Game Music Box.exe"
+node build/flip-fuses.js "release-vN/win-unpacked/Game Music Box.exe"
+
+# 4. write app-update.yml (--dir does not create it)
+node build/write-update-config.js release-vN/win-unpacked
+
+# 5. build the installer from that folder — this also emits latest.yml
+npx electron-builder --prepackaged release-vN/win-unpacked \
+  --config electron-builder.config.js --config.directories.output=dist-installer
+
+# 6. publish BOTH files (the .blockmap enables delta downloads; without it the
+#    updater falls back to a full download)
+gh release create v0.1.1 dist-installer/Game-Music-Box-Setup-0.1.1.exe \
+  dist-installer/Game-Music-Box-Setup-0.1.1.exe.blockmap dist-installer/latest.yml \
+  --title "v0.1.1" --notes "..."
+```
+
+`node build/make-latest-yml.js <installer>` regenerates `latest.yml` with a
+fresh hash if you ever need to verify or repair it.
+
+### What the user sees
+
+Settings → **更新 (Updates)**: current version, a *Check for updates* button, and
+then exactly one of: *up to date*, *version X available* → *Download update* →
+*Restart and install*. Nothing runs on its own — no startup check, no background
+download, no silent install.
+
+Two constraints worth knowing:
+
+- The installer is **per-machine** (`C:\Program Files`), so applying an update
+  raises a UAC prompt. That is the price of keeping the app files unwritable for
+  standard accounts.
+- The **portable ZIP has no updater** (there is no installer to replace). Anyone
+  on the portable build must download the new ZIP manually.
+
+---
+
 ## Enabling CS2 GSI
 
 Game State Integration is opt-in. Create/edit:

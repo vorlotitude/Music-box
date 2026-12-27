@@ -43,9 +43,13 @@ export const GAME_LEGAL_NOTES: Record<string, AdapterLegalNotes> = {
   },
   valorant: {
     ...UNKNOWN,
-    interfaceUsed: "No public GSI; community-mirrored in-game HUD is out of scope — TBD",
+    interfaceUsed:
+      "Passive screen capture of the game's own HUD (Windows Graphics Capture) + local template matching — no game API, no process access",
+    termsChecked: false,
+    antiCheatConsiderations:
+      "Read-only: the app captures the visible game window, recognizes HUD elements locally and plays local audio. It does not inject, hook, read memory, emulate input, install drivers, capture network traffic or overwrite the game window. Riot/ACE do not provide an official in-match state API; users should test in the practice range and follow current game and platform terms.",
     knownLimitations:
-      "Riot does not expose an official game-state API akin to CS2 GSI. Any future VALORANT adapter needs a verified, compliant data source.",
+      "Detection accuracy depends on the user's calibration (resolution / HUD scale). The Chinese client (ACE) cannot be guaranteed safe in every configuration — verify in the practice range first. Only events with a visible, user-calibrated HUD element can be detected; kills faster than the kill-feed refresh may merge. Include the ally-coloured kill-feed border in the kill probe so enemy kills with a mirrored agent do not match.",
   },
   pubg: {
     ...UNKNOWN,

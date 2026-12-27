@@ -6,7 +6,32 @@ import { contextBridge, ipcRenderer } from "electron";
  * The global `window.gmb` is consumed by src/bridge.ts.
  */
 
+/** Snapshot of the auto-updater, kept structurally in sync with main/updater.ts. */
+interface UpdateState {
+  phase:
+    | "unsupported"
+    | "idle"
+    | "checking"
+    | "available"
+    | "none"
+    | "downloading"
+    | "downloaded"
+    | "error";
+  currentVersion: string;
+  version?: string;
+  notes?: string;
+  percent?: number;
+  message?: string;
+}
+
 const api = {
+  /**
+   * True for a packaged "hand it to someone else" build. The main process
+   * appends --gmb-locked to argv; the renderer uses it to hide developer-only
+   * UI (manual event triggers, debug toggles).
+   */
+  locked: process.argv.includes("--gmb-locked"),
+
   version: () => ipcRenderer.invoke("gmb:version") as Promise<string>,
   dataDir: () => ipcRenderer.invoke("gmb:data-dir") as Promise<string>,
 
@@ -26,6 +51,17 @@ const api = {
     ipcRenderer.on("gmb:lcu-running", (_e, r) => cb(r));
   },
 
+  // VALORANT passive capture (window list / selected source / safe mode)
+  listCaptureWindows: () => ipcRenderer.invoke("gmb:capture:list-windows"),
+  selectCaptureSource: (id: string) => ipcRenderer.invoke("gmb:capture:select", id),
+  valorantStatus: () => ipcRenderer.invoke("gmb:valorant:status"),
+  onValorantWindow: (cb: (status: { detected: boolean; safeMode: boolean }) => void) => {
+    const listener = (_e: Electron.IpcRendererEvent, status: { detected: boolean; safeMode: boolean }) =>
+      cb(status);
+    ipcRenderer.on("gmb:valorant-window", listener);
+    return () => ipcRenderer.removeListener("gmb:valorant-window", listener);
+  },
+
   // Store (CRUD)
   storeAll: (c: string) => ipcRenderer.invoke("gmb:store:all", c),
   storeGet: (c: string, id: string) => ipcRenderer.invoke("gmb:store:get", c, id),
@@ -38,6 +74,11 @@ const api = {
   // Settings
   settingsGet: () => ipcRenderer.invoke("gmb:settings:get"),
   settingsSave: (s: Record<string, unknown>) => ipcRenderer.invoke("gmb:settings:save", s),
+  onSettingsChanged: (cb: (patch: Record<string, unknown>) => void) => {
+    const listener = (_e: Electron.IpcRendererEvent, patch: Record<string, unknown>) => cb(patch);
+    ipcRenderer.on("gmb:settings-changed", listener);
+    return () => ipcRenderer.removeListener("gmb:settings-changed", listener);
+  },
 
   // Dialog / filesystem
   openAudioFiles: () => ipcRenderer.invoke("gmb:dialog:open-audio") as Promise<
@@ -47,6 +88,29 @@ const api = {
   pickImage: () => ipcRenderer.invoke("gmb:dialog:pick-image") as Promise<string | null>,
   scanDirectory: (dir: string) => ipcRenderer.invoke("gmb:dir:scan-audio", dir) as Promise<
     { path: string; name: string; size: number }[]
+  >,
+  /**
+   * Write `gamestate_integration_gmb.cfg` into the discovered CS2 cfg folder.
+   * The main process picks the location; the renderer only sees the outcome.
+   */
+  installCs2Config: () => ipcRenderer.invoke("gmb:cs2:install-config") as Promise<
+    | { ok: true; path: string; cfgDir: string }
+    | {
+        ok: false;
+        reason: "notFound" | "denied" | "error";
+        message?: string;
+        searched: string[];
+      }
+  >,
+  installCs2ConfigManual: () => ipcRenderer.invoke("gmb:cs2:install-config-pick") as Promise<
+    | { ok: true; path: string; cfgDir: string }
+    | {
+        ok: false;
+        reason: "notFound" | "denied" | "error";
+        message?: string;
+        searched: string[];
+      }
+    | null
   >,
   readAudioMeta: (p: string) => ipcRenderer.invoke("gmb:audio:meta", p) as Promise<{
     duration?: number;
@@ -87,6 +151,11 @@ const api = {
     ipcRenderer.on("gmb:manual-stop", listener);
     return () => ipcRenderer.removeListener("gmb:manual-stop", listener);
   },
+  onSoundboardRefresh: (cb: () => void) => {
+    const listener = () => cb();
+    ipcRenderer.on("gmb:soundboard:refresh", listener);
+    return () => ipcRenderer.removeListener("gmb:soundboard:refresh", listener);
+  },
 
   // Commands pushed from main (tray / global shortcuts): { kind } | { kind, to }
   onCommand: (cb: (cmd: { kind: string; to?: string }) => void) => {
@@ -102,6 +171,42 @@ const api = {
 
   // Grant a transient user activation so setSinkId can switch output to the mic.
   grantUserActivation: () => ipcRenderer.invoke("gmb:grant-activation"),
+
+  // —— Hotkey Macros ————————————————————————————————————————————————
+  macroStatus: () => ipcRenderer.invoke("gmb:macro:status"),
+  macroSetSuspended: (suspended: boolean) => ipcRenderer.invoke("gmb:macro:suspend", suspended),
+  macroTest: (input: {
+    macroId?: string;
+    draft?: Record<string, unknown>;
+    delayMs?: number;
+  }) => ipcRenderer.invoke("gmb:macro:test", input) as Promise<{ ok: boolean; error?: string }>,
+  onMacroStatus: (cb: (status: Record<string, unknown>) => void) => {
+    const listener = (_e: Electron.IpcRendererEvent, status: Record<string, unknown>) => cb(status);
+    ipcRenderer.on("gmb:macro-status", listener);
+    return () => ipcRenderer.removeListener("gmb:macro-status", listener);
+  },
+  onMacroTriggered: (cb: (info: { macroId: string; name: string; ts: number }) => void) => {
+    const listener = (
+      _e: Electron.IpcRendererEvent,
+      info: { macroId: string; name: string; ts: number },
+    ) => cb(info);
+    ipcRenderer.on("gmb:macro-triggered", listener);
+    return () => ipcRenderer.removeListener("gmb:macro-triggered", listener);
+  },
+
+  // —— Auto-update ————————————————————————————————————————————————
+  // Nothing happens without an explicit call from the renderer. `check` only
+  // reads the release feed; `download` fetches the installer; `install` hands
+  // it to Windows and restarts. The dev build answers "unsupported".
+  updateState: () => ipcRenderer.invoke("gmb:update:state") as Promise<UpdateState>,
+  checkUpdate: () => ipcRenderer.invoke("gmb:update:check") as Promise<UpdateState>,
+  downloadUpdate: () => ipcRenderer.invoke("gmb:update:download") as Promise<UpdateState>,
+  installUpdate: () => ipcRenderer.invoke("gmb:update:install") as Promise<boolean>,
+  onUpdateState: (cb: (s: UpdateState) => void) => {
+    const listener = (_e: Electron.IpcRendererEvent, s: UpdateState) => cb(s);
+    ipcRenderer.on("gmb:update:state", listener);
+    return () => ipcRenderer.removeListener("gmb:update:state", listener);
+  },
 };
 
 contextBridge.exposeInMainWorld("gmb", api);

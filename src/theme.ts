@@ -2,49 +2,54 @@ import { createGlobalStyle } from "styled-components";
 import { GLASS_CSS } from "./components/liquid-glass/glass-layer";
 
 /**
- * Game Music Box design tokens — "Aurora Liquid Glass".
+ * Game Music Box design tokens — "Neo-Arcade Record Shop (潮流音像店)".
  *
- * A deep-space canvas lit by slowly drifting aurora light, with Apple-style
- * liquid-glass materials layered on top: translucent frosted surfaces,
- * specular top-edge highlights, pill controls with springy press physics.
+ * High-contrast matte asphalt obsidian + warm cream record-sleeve showcase slabs,
+ * electric acid-lime (#d8ff00) & street-tangerine (#ff5a1f) physical push-down
+ * buttons with bold black ink borders and tactile offset drop shadows.
  */
 export const theme = {
-  // Canvas
-  bg: "#05060d",
-  bgElev: "rgba(255,255,255,0.04)",
-  bgElev2: "rgba(255,255,255,0.07)",
-  panel: "rgba(255,255,255,0.03)",
-  border: "rgba(255,255,255,0.14)",
-  borderSoft: "rgba(255,255,255,0.07)",
+  // Matte asphalt-obsidian & street-crate surfaces
+  bg: "#111215",
+  bgElev: "#1a1c21",
+  bgElev2: "#22252d",
+  panel: "#1a1c21",
+  cream: "#f4f1e8",
+  creamDark: "#e9e4d7",
+  inkDark: "#101114",
+  border: "#0a0b0d",
+  borderSoft: "rgba(255, 255, 255, 0.08)",
 
-  // Ink
-  text: "#f4f7ff",
-  textSoft: "#b3bace",
-  textDim: "#7b82a0",
+  // High-contrast crisp typography
+  text: "#f6f4ee",
+  textSoft: "#b0b4c0",
+  textDim: "#7c8190",
 
-  // Aurora accents (mint → periwinkle → coral)
-  accent: "#7df2c5",
-  accent2: "#8b8dff",
-  accentWarm: "#ffa26b",
-  success: "#5ef29b",
-  danger: "#ff6b8f",
-  warning: "#ffd166",
+  // Signature Record-Shop Accents (Acid-Lime · Arcade Cyan · Street Orange · Crimson)
+  accent: "#d8ff00",
+  accent2: "#18e0c2",
+  accentWarm: "#ff5a1f",
+  success: "#2ce67a",
+  danger: "#ff4655",
+  warning: "#ffbe2e",
 
-  // Liquid-glass material — kept deliberately close to clear so the aurora
-  // reads *through* every surface; separation comes from the rim + brightness.
-  glass: "rgba(255,255,255,0.032)",
-  glassStrong: "rgba(255,255,255,0.055)",
-  glassBorder: "rgba(255,255,255,0.22)",
-  glassHi: "rgba(255,255,255,0.62)",
-  blur: "blur(30px) saturate(175%) brightness(1.08)",
+  // Legacy-compatible surface tokens mapped to tactile matte vinyl craft
+  glass: "#1a1c21",
+  glassStrong: "#15171c",
+  glassBorder: "#000000",
+  glassHi: "rgba(255, 255, 255, 0.14)",
+  blur: "none",
 
-  fontDisplay: "'Sora', system-ui, sans-serif",
-  fontBody: "'Inter', system-ui, sans-serif",
+  fontDisplay: "'Sora', 'PingFang SC', 'Microsoft YaHei UI', system-ui, sans-serif",
+  fontBody: "'Inter', 'PingFang SC', 'Microsoft YaHei UI', system-ui, sans-serif",
+  fontMono: "'JetBrains Mono', 'Cascadia Code', ui-monospace, SFMono-Regular, Menlo, monospace",
 
-  radius: 20,
-  radiusSm: 12,
-  shadow: "0 24px 70px rgba(0,0,0,0.55)",
-  glow: "0 0 28px rgba(125,242,197,0.35)",
+  radius: "16px",
+  radiusSm: "11px",
+  radiusXs: "8px",
+  shadow: "4px 4px 0 #000000",
+  shadowLg: "6px 6px 0 #000000",
+  glow: "3px 3px 0 #d8ff00",
 } as const;
 
 export type Theme = typeof theme;
@@ -57,84 +62,124 @@ export const GlobalStyle = createGlobalStyle`
   html, body, #root { height: 100%; }
   body {
     font-family: ${theme.fontBody};
-    background:
-      radial-gradient(64% 54% at 50% 112%, rgba(26, 36, 74, 0.9), transparent 60%),
-      linear-gradient(165deg, #070b1a 0%, #05060d 46%, #0a0716 100%);
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    background-color: ${theme.bg};
     color: ${theme.text};
     overflow: hidden;
     -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
   }
 
-  /* ——— Aurora keyframes. The fields themselves are real DOM nodes (see <Aurora/>),
-         because the liquid-glass engine rasterises the page and cannot sample
-         ::before/::after — a real element is what the glass gets to bend. ——— */
+  /* ——— Tactile Record-Shop motion keyframes ——— */
   @keyframes aurora-a {
-    from { transform: translate3d(-4%, -3%, 0) rotate(-4deg) scale(1); }
-    to   { transform: translate3d(5%, 4%, 0) rotate(5deg) scale(1.12); }
+    from { transform: translate3d(-1%, -1%, 0); }
+    to   { transform: translate3d(1%, 1%, 0); }
   }
   @keyframes aurora-b {
-    from { transform: translate3d(4%, 3%, 0) scale(1.08); }
-    to   { transform: translate3d(-5%, -4%, 0) scale(1); }
+    from { transform: translate3d(1%, 1%, 0); }
+    to   { transform: translate3d(-1%, -1%, 0); }
+  }
+  @keyframes gentle-bob {
+    0%, 100% { transform: translateY(0px); }
+    50%      { transform: translateY(-3px); }
+  }
+  @keyframes page-in {
+    from { opacity: 0; transform: translateY(8px); }
+    to   { opacity: 1; transform: none; }
+  }
+  @keyframes pop-in {
+    0%   { opacity: 0; transform: translateY(10px) scale(0.96); }
+    100% { opacity: 1; transform: none; }
+  }
+  @keyframes toast-in {
+    0%   { opacity: 0; transform: translateX(24px) rotate(1.5deg); }
+    100% { opacity: 1; transform: none; }
+  }
+  @keyframes spin-slow { to { transform: rotate(360deg); } }
+  @keyframes spin-reverse { to { transform: rotate(-360deg); } }
+  @keyframes eq {
+    0%, 100% { transform: scaleY(0.24); }
+    50%      { transform: scaleY(1); }
+  }
+  @keyframes dot-breathe {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50%      { opacity: 0.5; transform: scale(0.84); }
+  }
+  @keyframes ripple-ring {
+    0%   { transform: scale(0.94); opacity: 0.65; }
+    100% { transform: scale(1.68); opacity: 0; }
+  }
+  @keyframes pad-flash {
+    0%   { box-shadow: 0 0 0 0 rgba(216, 255, 0, 0.7); }
+    100% { box-shadow: 0 0 0 14px rgba(216, 255, 0, 0); }
   }
 
   ::-webkit-scrollbar { width: 8px; height: 8px; }
   ::-webkit-scrollbar-thumb {
-    background: rgba(255,255,255,0.14);
+    background: rgba(255, 255, 255, 0.16);
     border-radius: 99px;
     border: 2px solid transparent;
     background-clip: padding-box;
   }
-  ::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.26); background-clip: padding-box; }
+  ::-webkit-scrollbar-thumb:hover {
+    background: #d8ff00;
+    background-clip: padding-box;
+  }
   ::-webkit-scrollbar-track { background: transparent; }
 
-  ::selection { background: rgba(125,242,197,0.28); color: #fff; }
+  ::selection { background: #d8ff00; color: #101114; }
 
-  h1,h2,h3,h4 { font-family: ${theme.fontDisplay}; letter-spacing: -0.02em; }
+  h1, h2, h3, h4 {
+    font-family: ${theme.fontDisplay};
+    letter-spacing: -0.025em;
+  }
   button { font-family: inherit; cursor: pointer; }
   input, select, textarea { font-family: inherit; }
 
-  :focus-visible { outline: 2px solid rgba(125,242,197,0.55); outline-offset: 2px; }
+  select option {
+    background-color: #1a1c21;
+    color: #f6f4ee;
+  }
+
+  :focus-visible {
+    outline: 2px solid #d8ff00;
+    outline-offset: 2px;
+  }
 
   .nowrap { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-  /* ——— Motion vocabulary ——— */
-  @keyframes page-in {
-    from { opacity: 0; transform: translateY(14px) scale(0.995); }
-    to   { opacity: 1; transform: none; }
-  }
-  @keyframes pop-in {
-    0%   { opacity: 0; transform: translateY(10px) scale(0.92); }
-    60%  { opacity: 1; transform: translateY(-2px) scale(1.02); }
-    100% { opacity: 1; transform: none; }
-  }
-  @keyframes spin-slow { to { transform: rotate(360deg); } }
-  @keyframes eq {
-    0%, 100% { transform: scaleY(0.3); }
-    50%      { transform: scaleY(1); }
-  }
-
-  /* ——— Glass range slider (volume etc.) ——— */
+  /* ——— Chunky Record-Shop Acid-Lime Slider ——— */
   input[type="range"] {
     -webkit-appearance: none;
     appearance: none;
-    height: 5px;
+    height: 8px;
     border-radius: 99px;
-    background: rgba(255,255,255,0.14);
+    background: #0a0b0d;
+    border: 1.5px solid #2b2f3a;
     outline: none;
     cursor: pointer;
+    transition: border-color 0.15s ease;
+  }
+  input[type="range"]:hover {
+    border-color: rgba(216, 255, 0, 0.55);
   }
   input[type="range"]::-webkit-slider-thumb {
     -webkit-appearance: none;
     appearance: none;
-    width: 15px; height: 15px;
+    width: 18px;
+    height: 18px;
     border-radius: 50%;
-    background: linear-gradient(180deg, #ffffff, #cfd6e6);
-    border: none;
-    box-shadow: 0 2px 8px rgba(0,0,0,0.45), inset 0 0 0 1px rgba(255,255,255,0.4);
-    transition: transform .12s;
+    background: #d8ff00;
+    border: 2px solid #000000;
+    box-shadow: 0 2px 0 #000000;
+    transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1);
   }
-  input[type="range"]::-webkit-slider-thumb:hover { transform: scale(1.2); }
+  input[type="range"]::-webkit-slider-thumb:hover {
+    transform: scale(1.16);
+  }
+  input[type="range"]:active::-webkit-slider-thumb {
+    transform: scale(1.04);
+  }
 
-  /* ——— Liquid Glass engine stylesheet (copied from liquidglass.onemorethink.dev, MIT) ——— */
   ${GLASS_CSS}
 `;

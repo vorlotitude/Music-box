@@ -3,6 +3,7 @@ import { GameController } from "../domain/GameController";
 import { useApp } from "./useApp";
 import { navigateTo } from "../navBus";
 import { bridge } from "../bridge";
+import { valorantCapture } from "../valorant/capture";
 import { effectiveOutputSinks } from "@core/audio/AudioRouter";
 
 /**
@@ -33,11 +34,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // "both / virtual mic" selection actually feeds the CABLE virtual mic.
   const outputTarget = useApp((s) => s.settings.outputTarget);
   const virtualMicInstalled = useApp((s) => s.settings.virtualMicInstalled);
+  const masterVolume = useApp((s) => s.settings.masterVolume);
+  const musicVolume = useApp((s) => s.settings.musicVolume);
+  const sfxVolume = useApp((s) => s.settings.sfxVolume);
+  const voiceVolume = useApp((s) => s.settings.voiceVolume);
   useEffect(() => {
     controllerRef.current?.setRenderSinks(
       effectiveOutputSinks(outputTarget, virtualMicInstalled),
     );
   }, [outputTarget, virtualMicInstalled]);
+
+  // Keep live volume buses synced from startup & BottomPlayer (not just SettingsPage).
+  useEffect(() => {
+    controllerRef.current?.setVolumes({
+      master: masterVolume,
+      music: musicVolume,
+      sfx: sfxVolume,
+      voice: voiceVolume,
+    });
+  }, [masterVolume, musicVolume, sfxVolume, voiceVolume]);
 
   // Commands initiated from the OS layer (system tray, global hotkeys).
   useEffect(() => {
@@ -58,9 +73,31 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const offStop = bridge.onManualStop(() => {
       controllerRef.current?.stopAll();
     });
+    const offSettings = bridge.onSettingsChanged?.((patch) => {
+      useApp.setState((s) => ({ settings: { ...s.settings, ...patch } }));
+    });
     return () => {
       offPlay();
       offStop();
+      offSettings?.();
+    };
+  }, []);
+
+  // Live Hotkey Macro runtime status + trigger logs from the main process.
+  useEffect(() => {
+    const offStatus = bridge.onMacroStatus((status) => {
+      useApp.getState().setMacroStatus(status);
+    });
+    const offTriggered = bridge.onMacroTriggered((info) => {
+      useApp.getState().pushLog({
+        ts: info.ts,
+        kind: "system",
+        message: `Macro triggered: ${info.name}`,
+      });
+    });
+    return () => {
+      offStatus();
+      offTriggered();
     };
   }, []);
 
@@ -80,6 +117,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       });
       controllerRef.current = controller;
       await controller.init();
+      // Passive VALORANT observations (from the local capture service) enter
+      // the same event pipeline as CS2 GSI / LoL LCU events.
+      valorantCapture.setObserver((obs) => controller.handleValorantObservation(obs));
       // The sink-sync effect (dep: outputTarget/virtualMicInstalled) can run
       // before the async-created controller exists, leaving it on the default
       // ["SPEAKER"]. Re-apply from persisted settings so "both" actually routes
@@ -88,9 +128,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       controllerRef.current?.setRenderSinks(
         effectiveOutputSinks(s.outputTarget, s.virtualMicInstalled),
       );
+      controllerRef.current?.setVolumes({
+        master: s.masterVolume,
+        music: s.musicVolume,
+        sfx: s.sfxVolume,
+        voice: s.voiceVolume,
+      });
     })();
     return () => {
       disposed = true;
+      valorantCapture.setObserver(null);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

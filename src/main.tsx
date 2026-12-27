@@ -7,6 +7,7 @@ import { FloatingSoundboard } from "./pages/FloatingSoundboard";
 import { GlobalStyle, theme } from "./theme";
 import { AppProvider } from "./state/AppProvider";
 import "./index.css";
+import "./styles/fonts.css";
 
 // The main-process floating soundboard loads the same bundle with ?floating=1.
 // It renders a light standalone UI (no second GameController / GSI listener).

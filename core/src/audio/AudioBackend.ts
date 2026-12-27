@@ -27,6 +27,8 @@ export interface PlayOptions {
   onEnded?: () => void;
   /** Routing sinks (e.g. speaker vs virtual mic). Defaults to [SPEAKER]. */
   sinks?: AudioSink[];
+  /** Independent volume (0..1) for the virtual-mic (VOICE_CHAT) sink so lowering own speaker volume doesn't silence teammates. */
+  voiceChatVolume?: number;
 }
 
 export interface AudioBackend {

@@ -10,7 +10,7 @@ import path from "node:path";
  * Swapping in a real SQLite later requires only re-implementing this class —
  * the rest of the app talks to the generic Repository interface.
  */
-export type CollectionName = "assets" | "boxes" | "rules" | "settings" | "history";
+export type CollectionName = "assets" | "boxes" | "rules" | "settings" | "history" | "macros";
 
 export interface Repository {
   all(collection: CollectionName): unknown[];
@@ -32,6 +32,7 @@ export class JsonStore implements Repository {
     rules: {},
     settings: {},
     history: {},
+    macros: {},
   };
   private filePath: string;
   private logger: (msg: string) => void;
@@ -54,7 +55,7 @@ export class JsonStore implements Repository {
       // A corrupt store must never crash the app — start fresh and note it.
       this.logger(`JsonStore: failed to load (${(e as Error).message}), starting fresh`);
       this.data = {
-        assets: {}, boxes: {}, rules: {}, settings: {}, history: {},
+        assets: {}, boxes: {}, rules: {}, settings: {}, history: {}, macros: {},
       };
     }
   }

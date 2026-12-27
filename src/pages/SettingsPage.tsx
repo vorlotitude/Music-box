@@ -1,24 +1,32 @@
 import styled from "styled-components";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useApp } from "../state/useApp";
 import { controllerRef } from "../state/AppProvider";
-import { PageHeader, Title, Subtitle, Card, Muted } from "../components/ui";
+import { PageHeader, Title, Subtitle, ChapterTag, StoryStage, Card, Muted, ToggleSwitch } from "../components/ui";
 import { useT, LANGUAGES } from "../i18n";
 import { LiquidButton } from "../components/liquid";
+import { UpdateCard } from "../components/UpdateCard";
+import { bridge, isLockedBuild } from "../bridge";
 
 export function SettingsPage() {
   const settings = useApp((s) => s.settings);
   const saveSettings = useApp((s) => s.saveSettings);
+  const pushNotice = useApp((s) => s.pushNotice);
+  const updateRef = useRef<HTMLDivElement>(null);
   const t = useT();
+
+  useEffect(() => {
+    if (typeof window !== "undefined" && window.location.hash.includes("focus=update")) {
+      updateRef.current?.scrollIntoView?.({ behavior: "smooth", block: "center" });
+    }
+  }, []);
 
   const set = (patch: Partial<typeof settings>) => saveSettings(patch);
 
-  // Apply ducking to the live audio engine whenever the setting changes.
   useEffect(() => {
     controllerRef.current?.setDucking(settings.ducking, settings.duckLevel, settings.duckThreshold);
   }, [settings.ducking, settings.duckLevel, settings.duckThreshold]);
 
-  // Apply bus volumes live so the sliders take effect without a manual click.
   useEffect(() => {
     controllerRef.current?.setVolumes({
       master: settings.masterVolume,
@@ -28,18 +36,31 @@ export function SettingsPage() {
     });
   }, [settings.masterVolume, settings.musicVolume, settings.sfxVolume, settings.voiceVolume]);
 
+  const applyVolumesNow = () => {
+    controllerRef.current?.setVolumes({
+      master: settings.masterVolume,
+      music: settings.musicVolume,
+      sfx: settings.sfxVolume,
+      voice: settings.voiceVolume,
+    });
+    pushNotice({
+      kind: "info",
+      text: `${t("settings.applyVolumes")} · ${Math.round(settings.masterVolume * 100)}%`,
+    });
+  };
+
   return (
-    <div>
+    <StoryStage>
       <PageHeader>
         <div>
+          <ChapterTag>PREFERENCES</ChapterTag>
           <Title>{t("settings.title")}</Title>
           <Subtitle>{t("settings.subtitle")}</Subtitle>
         </div>
       </PageHeader>
 
-      <Row>
-        {/* Language / General */}
-        <Card style={{ flex: 1 }}>
+      <SettingsGrid>
+        <Card>
           <H>{t("settings.general")}</H>
           <Field label={t("settings.language")} hint={t("settings.languageHint")}>
             <Select value={settings.language} onChange={(e: React.ChangeEvent<HTMLSelectElement>) => set({ language: e.target.value })}>
@@ -53,8 +74,7 @@ export function SettingsPage() {
           </Field>
         </Card>
 
-        {/* Startup */}
-        <Card style={{ flex: 1 }}>
+        <Card>
           <H>{t("settings.startup")}</H>
           <Field label={t("settings.startWithWindows")}>
             <Toggle checked={settings.startWithWindows} onChange={(v) => set({ startWithWindows: v })} />
@@ -66,24 +86,8 @@ export function SettingsPage() {
             <Toggle checked={settings.startMonitoringGames} onChange={(v) => set({ startMonitoringGames: v })} />
           </Field>
         </Card>
-      </Row>
 
-      <Row>
-        {/* Keyboard & global shortcuts */}
-        <Card style={{ flex: 1 }}>
-          <H>{t("settings.keyboard")}</H>
-          <Field label={t("settings.shortcuts")} hint={t("settings.keyboardHint")}>
-            <Toggle checked={settings.shortcutsEnabled} onChange={(v) => set({ shortcutsEnabled: v })} />
-          </Field>
-          <KbdList>
-            <li><code>Ctrl + Shift + M</code><span>{t("settings.shortcutOpen")}</span></li>
-            <li><code>Ctrl + Shift + P</code><span>{t("settings.shortcutPause")}</span></li>
-            <li><code>Ctrl + Shift + B</code><span>{t("settings.shortcutSoundboard")}</span></li>
-          </KbdList>
-        </Card>
-
-        {/* Audio */}
-        <Card style={{ flex: 1 }}>
+        <Card>
           <H>{t("settings.audio")}</H>
           <Field label={t("settings.masterVolume")} hint={t("settings.masterHint")}>
             <Range value={Math.round(settings.masterVolume * 100)} onChange={(v) => set({ masterVolume: v / 100 })} />
@@ -97,7 +101,7 @@ export function SettingsPage() {
           <Field label={t("settings.voiceVolume")}>
             <Range value={Math.round(settings.voiceVolume * 100)} onChange={(v) => set({ voiceVolume: v / 100 })} />
           </Field>
-          <Field label={t("settings.ducking")} hint={t("settings.duckingHint")} toggle>
+          <Field label={t("settings.ducking")} hint={t("settings.duckingHint")}>
             <Toggle checked={settings.ducking} onChange={(v) => set({ ducking: v })} />
           </Field>
           {settings.ducking && (
@@ -111,14 +115,13 @@ export function SettingsPage() {
             </>
           )}
           <ApplyBtnRow>
-            <MiniBtn onClick={() => controllerRef.current?.setVolumes({ master: settings.masterVolume, music: settings.musicVolume, sfx: settings.sfxVolume, voice: settings.voiceVolume })}>
+            <MiniBtn onClick={applyVolumesNow}>
               {t("settings.applyVolumes")}
             </MiniBtn>
           </ApplyBtnRow>
         </Card>
 
-        {/* Game */}
-        <Card style={{ flex: 1 }}>
+        <Card>
           <H>{t("settings.game")}</H>
           <Field label={t("settings.autoDetect")} hint={t("settings.autoDetectHint")}>
             <Toggle checked={settings.autoDetect} onChange={(v) => set({ autoDetect: v })} />
@@ -126,111 +129,312 @@ export function SettingsPage() {
           <Field label={t("settings.gsiPort")} hint={t("settings.gsiPortHint")}>
             <Num value={settings.gsiPort} onChange={(v) => set({ gsiPort: Number(v) })} />
           </Field>
-          <Field label="GSI 共享密钥（可选）" hint="不填则兼容默认 CS2 配置；填写后需在 GSI 请求中发送 X-GMB-Token，官方 cfg 通常无法配置自定义请求头。">
-            <input type="password" value={settings.gsiSharedSecret ?? ""} onChange={(e) => set({ gsiSharedSecret: e.target.value || undefined })} placeholder="留空以保持兼容" />
+          <Field label={t("settings.gsiSecret")} hint={t("settings.gsiSecretHint")}>
+            <SecretInput
+              type="password"
+              value={settings.gsiSharedSecret ?? ""}
+              onChange={(e) => set({ gsiSharedSecret: e.target.value || undefined })}
+              placeholder={t("settings.gsiSecretPh")}
+            />
           </Field>
-          <Field label={t("settings.devMode")} hint={t("settings.devModeHint")}>
-            <Toggle checked={settings.developerMode} onChange={(v) => set({ developerMode: v })} />
-          </Field>
+          {!isLockedBuild && (
+            <Field label={t("settings.devMode")} hint={t("settings.devModeHint")}>
+              <Toggle checked={settings.developerMode} onChange={(v) => set({ developerMode: v })} />
+            </Field>
+          )}
         </Card>
-      </Row>
 
-      <Row>
-        {/* Output routing */}
-        <Card style={{ flex: 1 }}>
+        <Card>
+          <H>{t("settings.floating")}</H>
+          <Field label={t("settings.floatingTopmost")} hint={t("settings.floatingTopmostHint")}>
+            <Toggle
+              checked={settings.floatingAlwaysOnTop !== false}
+              onChange={(v) => set({ floatingAlwaysOnTop: v })}
+            />
+          </Field>
+          <Field label={t("settings.floatingNoFocus")} hint={t("settings.floatingNoFocusHint")}>
+            <Toggle
+              checked={settings.floatingNoFocus !== false}
+              onChange={(v) => set({ floatingNoFocus: v })}
+            />
+          </Field>
+          <Field label={t("settings.floatingOpacity")} hint={t("settings.floatingOpacityHint")}>
+            <Range
+              min={40}
+              value={Math.round((settings.floatingOpacity ?? 0.94) * 100)}
+              onChange={(v) => set({ floatingOpacity: Math.max(0.35, Math.min(1, v / 100)) })}
+            />
+          </Field>
+          <PillNote style={{ marginTop: 10 }}>{t("settings.floatingCs2Note")}</PillNote>
+          <ApplyBtnRow>
+            <MiniBtn onClick={() => void bridge.openFloating()}>
+              {t("settings.floatingOpenNow")}
+            </MiniBtn>
+          </ApplyBtnRow>
+        </Card>
+
+        <Card>
+          <H>{t("settings.keyboard")}</H>
+          <Field label={t("settings.shortcuts")} hint={t("settings.keyboardHint")}>
+            <Toggle checked={settings.shortcutsEnabled} onChange={(v) => set({ shortcutsEnabled: v })} />
+          </Field>
+          <KbdList>
+            <li><code>Ctrl + Shift + M</code><span>{t("settings.shortcutOpen")}</span></li>
+            <li><code>Ctrl + Shift + P</code><span>{t("settings.shortcutPause")}</span></li>
+            <li><code>Ctrl + Shift + B</code><span>{t("settings.shortcutSoundboard")}</span></li>
+          </KbdList>
+        </Card>
+
+        <Card>
           <H>{t("settings.output")}</H>
-          <Muted style={{ fontSize: 12, display: "block", marginBottom: 8 }}>
+          <Muted style={{ fontSize: 12.5, display: "block", lineHeight: 1.65, marginBottom: 12 }}>
             {t("settings.outputBlurb")}
           </Muted>
           <PillNote>{t("settings.outputPill")}</PillNote>
         </Card>
-      </Row>
+      </SettingsGrid>
 
-      <Card style={{ marginBottom: 10 }}>
-        <H>{t("settings.privacy")}</H>
-        <Ul>
-          <li>{t("settings.p1")}</li>
-          <li>{t("settings.p2")}</li>
-          <li>{t("settings.p3")}</li>
-          <li>{t("settings.p4")}</li>
-          <li>{t("settings.p5")}</li>
-        </Ul>
-      </Card>
-    </div>
+      <FullSection>
+        <div ref={updateRef}>
+          <Card>
+            <UpdateCard />
+          </Card>
+        </div>
+
+        <Card>
+          <H>{t("settings.privacy")}</H>
+          <Ul>
+            <li>{t("settings.p1")}</li>
+            <li>{t("settings.p2")}</li>
+            <li>{t("settings.p3")}</li>
+            <li>{t("settings.p4")}</li>
+            <li>{t("settings.p5")}</li>
+          </Ul>
+        </Card>
+      </FullSection>
+    </StoryStage>
   );
 }
 
-function Range({ value, onChange }: { value: number; onChange: (v: number) => void }) {
-  return <input type="range" min={0} max={100} value={value} onChange={(e) => onChange(Number(e.target.value))} />;
+function Range({
+  value,
+  onChange,
+  min = 0,
+}: {
+  value: number;
+  onChange: (v: number) => void;
+  min?: number;
+}) {
+  const pct = Math.max(0, Math.min(100, ((value - min) / (100 - min)) * 100));
+  return (
+    <RangeWrap>
+      <FilledRange
+        type="range"
+        min={min}
+        max={100}
+        value={value}
+        $pct={pct}
+        onChange={(e) => onChange(Number(e.target.value))}
+      />
+      <RangeVal>{value}%</RangeVal>
+    </RangeWrap>
+  );
 }
 function Toggle({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
-  return <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />;
+  return <ToggleSwitch checked={checked} onChange={(e) => onChange(e.target.checked)} />;
 }
 function Num({ value, onChange }: { value: number; onChange: (v: string) => void }) {
-  return <input type="number" value={value} onChange={(e) => onChange(e.target.value)} />;
+  return <NumInput type="number" value={value} onChange={(e) => onChange(e.target.value)} />;
 }
 function Select({ value, onChange, children }: any) {
-  return (
-    <StyledSelect value={value} onChange={onChange}>
-      {children}
-    </StyledSelect>
-  );
+  return <StyledSelect value={value} onChange={onChange}>{children}</StyledSelect>;
 }
-function Field({ label, hint, toggle, children }: any) {
+function Field({ label, hint, children }: any) {
   return (
     <FieldRow>
-      <div>
+      <FieldMeta>
         <b>{label}</b>
         {hint && <span>{hint}</span>}
-      </div>
+      </FieldMeta>
       {children}
     </FieldRow>
   );
 }
 
-const Row = styled.div`display: flex; gap: 16px; margin: 0 20px 16px; flex-wrap: wrap; align-items: stretch;`;
-const H = styled.h3`font-size: 15px; margin-bottom: 14px; color: ${({ theme }) => theme.accentWarm};`;
-const FieldRow = styled.div`
-  display: flex; align-items: center; justify-content: space-between; gap: 16px;
-  padding: 10px 0; border-bottom: 1px solid ${({ theme }) => theme.borderSoft};
-  > div { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-  b { font-size: 13px; }
-  span { font-size: 11px; line-height: 1.45; color: ${({ theme }) => theme.textDim}; }
-  input[type="range"] { width: 140px; flex: 0 0 auto; accent-color: ${({ theme }) => theme.accent}; }
-  input[type="checkbox"] { width: 17px; height: 17px; flex: 0 0 auto; accent-color: ${({ theme }) => theme.accent}; }
-  input[type="number"] { width: 80px; flex: 0 0 auto; background: rgba(5,8,16,0.55); color: ${({ theme }) => theme.text}; border: 1px solid ${({ theme }) => theme.border}; border-radius: 8px; padding: 6px 8px; }
-  input[type="password"],
-  input[type="text"] {
-    width: 132px; flex: 0 0 auto;
-    background: rgba(5,8,16,0.55); color: ${({ theme }) => theme.text};
-    border: 1px solid ${({ theme }) => theme.border}; border-radius: 8px; padding: 7px 9px;
-    font-size: 12px; outline: none;
-    &:focus { border-color: ${({ theme }) => theme.accent}; }
-    &::placeholder { color: ${({ theme }) => theme.textDim}; font-size: 11px; }
+const SettingsGrid = styled.div`
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  @media (max-width: 880px) {
+    grid-template-columns: 1fr;
   }
 `;
-const StyledSelect = styled.select`
-  min-width: 120px; background: ${({ theme }) => theme.bgElev2}; color: ${({ theme }) => theme.text};
-  border: 1px solid ${({ theme }) => theme.border}; border-radius: 8px; padding: 7px 10px; font-size: 13px;
-  &:focus { outline: none; border-color: ${({ theme }) => theme.accent}; }
+
+const FullSection = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin-top: 16px;
 `;
-const ApplyBtnRow = styled.div`margin-top: 12px; display: flex; justify-content: flex-end;`;
+
+const H = styled.h3`
+  font-size: 14.5px;
+  font-weight: 750;
+  margin-bottom: 10px;
+  color: ${({ theme }) => theme.accent};
+`;
+
+const FieldRow = styled.div`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 11px 0;
+  border-bottom: 1px solid ${({ theme }) => theme.borderSoft};
+  &:last-of-type { border-bottom: none; }
+`;
+
+const FieldMeta = styled.div`
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  b { font-size: 13px; font-weight: 600; color: ${({ theme }) => theme.text}; }
+  span { font-size: 11.5px; line-height: 1.5; color: ${({ theme }) => theme.textDim}; }
+`;
+
+const RangeWrap = styled.div`
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 0 0 auto;
+`;
+
+const FilledRange = styled.input<{ $pct: number }>`
+  width: 130px;
+  background: ${({ $pct }) =>
+    `linear-gradient(90deg, #d8ff00 0%, #d8ff00 ${$pct}%, rgba(255, 255, 255, 0.12) ${$pct}%)`} !important;
+`;
+
+const RangeVal = styled.em`
+  font-style: normal;
+  font-family: ${({ theme }) => theme.fontMono};
+  font-size: 11.5px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  color: ${({ theme }) => theme.textSoft};
+  width: 36px;
+  text-align: right;
+`;
+
+const NumInput = styled.input`
+  width: 86px;
+  flex: 0 0 auto;
+  background: #0e0f12;
+  color: ${({ theme }) => theme.text};
+  border: 1px solid ${({ theme }) => theme.border};
+  border-radius: 10px;
+  padding: 7px 10px;
+  font-size: 12.5px;
+  font-family: ${({ theme }) => theme.fontMono};
+  font-variant-numeric: tabular-nums;
+  outline: none;
+  &:focus { border-color: rgba(216, 255, 0, 0.55); }
+`;
+
+const SecretInput = styled.input`
+  width: 220px;
+  max-width: 52%;
+  flex: 0 0 auto;
+  background: #0e0f12;
+  color: ${({ theme }) => theme.text};
+  border: 1px solid ${({ theme }) => theme.border};
+  border-radius: 10px;
+  padding: 7px 11px;
+  font-size: 12px;
+  outline: none;
+  &:focus { border-color: rgba(216, 255, 0, 0.55); }
+  &::placeholder { color: ${({ theme }) => theme.textDim}; font-size: 11px; }
+`;
+
+const StyledSelect = styled.select`
+  min-width: 136px;
+  padding: 7px 12px;
+  border-radius: 10px;
+  border: 1px solid ${({ theme }) => theme.border};
+  background: #0e0f12;
+  color: ${({ theme }) => theme.text};
+  font-size: 12.5px;
+  font-weight: 550;
+  line-height: 1.3;
+  outline: none;
+  cursor: pointer;
+  &:focus { border-color: rgba(216, 255, 0, 0.55); }
+`;
+
+const ApplyBtnRow = styled.div`
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid ${({ theme }) => theme.borderSoft};
+  display: flex;
+  justify-content: flex-end;
+`;
+
 const MiniBtn = styled(LiquidButton).attrs({ variant: "glass", size: "xs" })`
   font-size: 11.5px;
 `;
-const PillNote = styled(Muted)`font-size: 12px; display: block;`;
+
+const PillNote = styled.div`
+  padding: 11px 14px;
+  border-radius: 12px;
+  background: rgba(216, 255, 0, 0.07);
+  border: 1px solid rgba(216, 255, 0, 0.22);
+  font-size: 12px;
+  line-height: 1.55;
+  color: ${({ theme }) => theme.textSoft};
+`;
+
 const KbdList = styled.ul`
-  list-style: none; display: flex; flex-direction: column; gap: 8px; margin-top: 10px;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
   li {
-    display: flex; align-items: center; justify-content: space-between; gap: 12px;
-    font-size: 12px; color: ${({ theme }) => theme.textSoft};
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 11px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid ${({ theme }) => theme.borderSoft};
+    font-size: 12px;
+    color: ${({ theme }) => theme.textSoft};
   }
   code {
-    background: ${({ theme }) => theme.bgElev2}; border: 1px solid ${({ theme }) => theme.border};
-    border-radius: 6px; padding: 3px 8px; font-size: 11px; color: ${({ theme }) => theme.accent};
+    font-family: ${({ theme }) => theme.fontMono};
+    background: #0e0f12;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 6px;
+    padding: 3px 8px;
+    font-size: 11px;
+    font-weight: 600;
+    color: ${({ theme }) => theme.accent};
   }
 `;
+
 const Ul = styled.ul`
-  list-style: none; display: flex; flex-direction: column; gap: 8px; font-size: 13px; color: ${({ theme }) => theme.textSoft};
-  li::before { content: "•  "; color: ${({ theme }) => theme.accent}; }
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: ${({ theme }) => theme.textSoft};
+  li::before {
+    content: "•  ";
+    color: ${({ theme }) => theme.accent};
+  }
 `;

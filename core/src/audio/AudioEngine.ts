@@ -146,7 +146,13 @@ export class AudioEngine {
       const handle: PlayHandle = await this.backend.play(
         url,
         this.effectiveVolumeFrom(volumeOverride ?? 1, bus),
-        { fadeInMs, fadeOutMs: fadeFor(action), sinks, onEnded },
+        {
+          fadeInMs,
+          fadeOutMs: fadeFor(action),
+          sinks,
+          onEnded,
+          voiceChatVolume: this.effectiveVoiceChatVolume(),
+        },
       );
       const track: ActiveTrack = {
         handleId: handle.id,
@@ -275,6 +281,11 @@ export class AudioEngine {
     isTalking?: boolean,
   ): number {
     return this.effectiveVolumeFrom(track.baseVolume, track.bus, isTalking);
+  }
+
+  private effectiveVoiceChatVolume(): number {
+    if (this.volumes.master <= 0) return 0;
+    return clamp01(this.volumes.voice * 0.28);
   }
 
   private effectiveVolumeFrom(

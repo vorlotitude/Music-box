@@ -1,8 +1,8 @@
-import { useEffect } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Routes, Route, NavLink, useLocation, useNavigate } from "react-router-dom";
 import styled from "styled-components";
 import {
-  Home,
+  Compass,
   Library,
   Box,
   Gamepad2,
@@ -10,34 +10,38 @@ import {
   Settings,
   Music2,
   AudioLines,
-  Pause,
+  BookOpen,
   Radio,
+  Keyboard,
+  ArrowDownToLine,
 } from "lucide-react";
 import { HomePage } from "./pages/HomePage";
 import { LibraryPage } from "./pages/LibraryPage";
 import { MusicBoxesPage } from "./pages/MusicBoxesPage";
 import { GamesPage } from "./pages/GamesPage";
+import { ValorantPage } from "./pages/ValorantPage";
 import { RulesPage } from "./pages/RulesPage";
 import { AudioPage } from "./pages/AudioPage";
+import { MacrosPage } from "./pages/MacrosPage";
 import { SettingsPage } from "./pages/SettingsPage";
+import { HelpPage } from "./pages/HelpPage";
 import { OnboardingPage } from "./pages/OnboardingPage";
 import { BottomPlayer } from "./components/BottomPlayer";
 import { NoticeHost } from "./components/NoticeHost";
-import { Aurora } from "./components/Aurora";
-import { GlassFill, LiquidButton } from "./components/liquid";
+import { NarrativeWorld, chapterFromPath, emitWorldBurst } from "./components/NarrativeWorld";
 import { useApp } from "./state/useApp";
 import { useT } from "./i18n";
 import { setNavigator } from "./navBus";
-import { bridge } from "./bridge";
+import { bridge, type UpdateState } from "./bridge";
 
-const NAV = [
-  { to: "/", label: "nav.home", icon: Home },
+const CHAPTERS = [
+  { to: "/", label: "nav.home", icon: Compass },
   { to: "/library", label: "nav.library", icon: Library },
   { to: "/boxes", label: "nav.boxes", icon: Box },
-  { to: "/games", label: "nav.games", icon: Gamepad2 },
   { to: "/rules", label: "nav.rules", icon: SlidersHorizontal },
+  { to: "/games", label: "nav.games", icon: Gamepad2 },
   { to: "/audio", label: "nav.audio", icon: AudioLines },
-  { to: "/settings", label: "nav.settings", icon: Settings },
+  { to: "/macros", label: "nav.macros", icon: Keyboard },
 ];
 
 export function App() {
@@ -45,336 +49,542 @@ export function App() {
   const t = useT();
   const navigate = useNavigate();
   const paused = useApp((s) => s.paused);
+  const playing = useApp((s) => s.playing);
+  const gameConnected = useApp((s) => s.gameConnected);
+  const gsiPort = useApp((s) => s.settings.gsiPort);
   const onboarded = useApp((s) => s.settings.onboarded);
+  const lang = useApp((s) => s.settings.language);
+  const pushNotice = useApp((s) => s.pushNotice);
 
-  // Let the main process (tray / global shortcuts) trigger route changes.
+  const [updateInfo, setUpdateInfo] = useState<UpdateState | null>(null);
+  const announcedVerRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    const handleUpdate = (s: UpdateState) => {
+      if (!alive) return;
+      setUpdateInfo(s);
+      if (s.phase === "available" && s.version && announcedVerRef.current !== s.version) {
+        announcedVerRef.current = s.version;
+        pushNotice({ kind: "info", text: t("update.noticeAvailable", { version: s.version }) });
+      }
+    };
+    void bridge.updateState().then(handleUpdate);
+    const off = bridge.onUpdateState(handleUpdate);
+    return () => {
+      alive = false;
+      off();
+    };
+  }, [pushNotice, t]);
+
+  const chapter = chapterFromPath(loc.pathname);
+  const scrollRef = useRef<HTMLElement>(null);
+  const navRef = useRef<HTMLElement>(null);
+  const linkRefs = useRef<(HTMLAnchorElement | null)[]>([]);
+  const [indicator, setIndicator] = useState<{ left: number; width: number; ready: boolean }>({
+    left: 0,
+    width: 0,
+    ready: false,
+  });
+
   useEffect(() => {
     setNavigator(navigate);
     return () => setNavigator(null);
   }, [navigate]);
 
-  // First run: show a lean onboarding wizard instead of the full shell.
+  useEffect(() => {
+    if (scrollRef.current) {
+      scrollRef.current.scrollTop = 0;
+    }
+  }, [loc.pathname]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      const num = Number(e.key);
+      if (num >= 1 && num <= CHAPTERS.length) {
+        e.preventDefault();
+        navigate(CHAPTERS[num - 1].to);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [navigate]);
+
+  const activeIdx = CHAPTERS.findIndex((ch) =>
+    ch.to === "/"
+      ? loc.pathname === "/"
+      : loc.pathname.startsWith(ch.to) || (ch.to === "/games" && loc.pathname.startsWith("/valorant")),
+  );
+
+  const measureIndicator = useCallback(() => {
+    const nav = navRef.current;
+    const el = activeIdx >= 0 ? linkRefs.current[activeIdx] : null;
+    if (!nav || !el) {
+      setIndicator((prev) => (prev.ready ? { ...prev, ready: false } : prev));
+      return;
+    }
+    const navRect = nav.getBoundingClientRect();
+    const elRect = el.getBoundingClientRect();
+    setIndicator({
+      left: elRect.left - navRect.left,
+      width: elRect.width,
+      ready: true,
+    });
+  }, [activeIdx]);
+
+  useLayoutEffect(() => {
+    measureIndicator();
+  }, [measureIndicator, lang, onboarded]);
+
+  useEffect(() => {
+    const nav = navRef.current;
+    if (!nav || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => measureIndicator());
+    ro.observe(nav);
+    window.addEventListener("resize", measureIndicator);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", measureIndicator);
+    };
+  }, [measureIndicator]);
+
   if (!onboarded) return <OnboardingPage />;
 
   return (
-    <Shell>
-      <Aurora />
-      <Sidebar data-glass-host="">
-        <GlassFill tint={0.05} pull={false} />
-        <Brand>
-          <BrandOrb>
-            <BrandIcon><Music2 size={17} /></BrandIcon>
-          </BrandOrb>
-          <BrandText>
-            <span>GAME</span>
-            <br />
-            <em>MUSIC BOX</em>
-          </BrandText>
-        </Brand>
+    <WorldShell>
+      <NarrativeWorld chapter={chapter} playing={!!playing && !paused} connected={gameConnected} />
 
-        <NavList>
-          {NAV.map((n) => (
-            <NavItem key={n.to} to={n.to} className={({ isActive }) => (isActive ? "active" : "")}>
-              <n.icon size={17} />
-              <span>{t(n.label)}</span>
-            </NavItem>
-          ))}
-        </NavList>
-
-        <SidebarFooter>
-          <FooterRow>
-            <span className="label">REACTION</span>
-            <span className={`state ${paused ? "warn" : "ok"}`}>
-              {paused ? t("status.paused") : t("status.live")}
-            </span>
-          </FooterRow>
-          <ConnectionBadge>
-            <span className="dot" />
-            <div>
-              <b>CS2</b>
-              <span>{t("nav.gsiBadge", { port: 3001 })}</span>
-            </div>
-          </ConnectionBadge>
-          <SoundboardBtn
+      {/* ————————— Neo-Arcade Record Shop Top Bar ————————— */}
+      <TopBar>
+        <TopBarInner>
+          <BrandCrest
             type="button"
-            onClick={() => void bridge.openFloating()}
-            title={t("soundboard.openHint")}
+            onClick={(e) => {
+              emitWorldBurst(e.clientX, e.clientY, "#d8ff00");
+              navigate("/");
+            }}
           >
-            <AudioLines size={15} />
-            <span>{t("soundboard.open")}</span>
-          </SoundboardBtn>
-        </SidebarFooter>
-      </Sidebar>
+            <CrestBadge $live={!paused}>
+              <Music2 size={16} />
+            </CrestBadge>
+            <CrestWord>
+              <b>GAME MUSIC BOX</b>
+              <StatusDot $paused={paused}>
+                <i />
+                <span>{paused ? t("status.paused") : t("status.live")}</span>
+              </StatusDot>
+            </CrestWord>
+          </BrandCrest>
 
-      <Right>
-        <Main>
-          <Content key={loc.pathname}>
-            <Routes>
-              <Route path="/" element={<HomePage />} />
-              <Route path="/library" element={<LibraryPage />} />
-              <Route path="/boxes" element={<MusicBoxesPage />} />
-              <Route path="/games" element={<GamesPage />} />
-              <Route path="/rules" element={<RulesPage />} />
-              <Route path="/audio" element={<AudioPage />} />
-              <Route path="/settings" element={<SettingsPage />} />
-            </Routes>
-          </Content>
-        </Main>
+          <ChapterRibbon ref={navRef} aria-label="Chapters">
+            <ActivePill
+              aria-hidden
+              $ready={indicator.ready}
+              style={{
+                transform: `translate3d(${indicator.left}px, 0, 0)`,
+                width: `${indicator.width}px`,
+              }}
+            />
+            {CHAPTERS.map((ch, idx) => (
+              <ChapterLink
+                key={ch.to}
+                ref={(node) => {
+                  linkRefs.current[idx] = node;
+                }}
+                to={ch.to}
+                end={ch.to === "/"}
+                className={({ isActive }) =>
+                  isActive || (ch.to === "/games" && loc.pathname.startsWith("/valorant")) ? "active" : ""
+                }
+                title={`${t(ch.label)} (Alt+${idx + 1})`}
+              >
+                <ch.icon size={14} />
+                <span>{t(ch.label)}</span>
+              </ChapterLink>
+            ))}
+          </ChapterRibbon>
 
-        <Dock data-glass-host="">
-          <GlassFill tint={0.06} />
-          <SystemStatus />
-          <BottomPlayer />
-        </Dock>
-      </Right>
+          <AmbientTools>
+            {(updateInfo?.phase === "available" || updateInfo?.phase === "downloaded") && updateInfo.version && (
+              <UpdatePill
+                type="button"
+                onClick={() => navigate("/settings?focus=update")}
+                title={t("update.noticeAvailable", { version: updateInfo.version })}
+              >
+                <ArrowDownToLine size={13} />
+                <span>
+                  {updateInfo.phase === "downloaded"
+                    ? t("update.badgeReady", { version: updateInfo.version })
+                    : t("update.badgeAvailable", { version: updateInfo.version })}
+                </span>
+              </UpdatePill>
+            )}
+
+            <SignalBeacon
+              type="button"
+              $live={gameConnected}
+              onClick={() => navigate("/games")}
+              title={`CS2 · ${gameConnected ? t("common.connected") : t("common.standby")} · ${t("nav.gsiBadge", { port: gsiPort || 3001 })}`}
+            >
+              <span className="led" />
+              <b>CS2</b>
+            </SignalBeacon>
+
+            <SoundboardBtn
+              type="button"
+              onClick={(e) => {
+                emitWorldBurst(e.clientX, e.clientY, "#ff5a1f");
+                void bridge.openFloating();
+              }}
+              title={t("soundboard.openHint")}
+            >
+              <Radio size={13} />
+              <span>{t("soundboard.open")}</span>
+            </SoundboardBtn>
+
+            <ToolOrb
+              to="/help"
+              className={({ isActive }) => (isActive ? "active" : "")}
+              title={t("nav.help")}
+              aria-label={t("nav.help")}
+            >
+              <BookOpen size={15} />
+            </ToolOrb>
+
+            <ToolOrb
+              to="/settings"
+              className={({ isActive }) => (isActive ? "active" : "")}
+              title={t("nav.settings")}
+              aria-label={t("nav.settings")}
+            >
+              <Settings size={15} />
+            </ToolOrb>
+          </AmbientTools>
+        </TopBarInner>
+      </TopBar>
+
+      {/* ————————— Scrollable Main Workspace ————————— */}
+      <StageScroll ref={scrollRef}>
+        <ChapterView key={loc.pathname}>
+          <Routes>
+            <Route path="/" element={<HomePage />} />
+            <Route path="/library" element={<LibraryPage />} />
+            <Route path="/boxes" element={<MusicBoxesPage />} />
+            <Route path="/games" element={<GamesPage />} />
+            <Route path="/valorant" element={<ValorantPage />} />
+            <Route path="/rules" element={<RulesPage />} />
+            <Route path="/audio" element={<AudioPage />} />
+            <Route path="/macros" element={<MacrosPage />} />
+            <Route path="/help" element={<HelpPage />} />
+            <Route path="/settings" element={<SettingsPage />} />
+          </Routes>
+        </ChapterView>
+      </StageScroll>
+
+      {/* ————————— Docked Cassette/Vinyl Transport Deck ————————— */}
+      <BottomPlayer />
 
       <NoticeHost />
-    </Shell>
+    </WorldShell>
   );
 }
 
-/** Thin bottom system-status strip: current game + audio output + now playing. */
-function SystemStatus() {
-  const t = useT();
-  const gameConnected = useApp((s) => s.gameConnected);
-  const paused = useApp((s) => s.paused);
-  const playing = useApp((s) => s.playing);
-  const outputTarget = useApp((s) => s.settings.outputTarget);
+/* ————————————————————————— Shell Layout ————————————————————————— */
 
-  return (
-    <StatusBar>
-      <StatusItem>
-        <StatusIcon live={gameConnected}><Radio size={13} /></StatusIcon>
-        <span>{t("status.game")}</span>
-        <b className="sig">CS2</b>
-        <StatusPill live={gameConnected}>
-          {gameConnected ? `● ${t("common.connected")}` : `○ ${t("common.disconnected")}`}
-        </StatusPill>
-      </StatusItem>
-      <StatusItem>
-        <span>{t("status.output")}</span>
-        <b>{outputTarget === "virtualMic" ? t("status.mic") : t("status.speakers")}</b>
-      </StatusItem>
-      <StatusItem right>
-        <StatusIcon live={!!playing && !paused}><Pause size={13} /></StatusIcon>
-        <span>{t("status.nowPlaying")}</span>
-        <b className="nowrap sig">
-          {paused ? t("status.paused") : playing ? playing.title : t("player.idle")}
-        </b>
-      </StatusItem>
-    </StatusBar>
-  );
-}
-
-/* ————————————————————————— Shell layout ————————————————————————— */
-
-const Shell = styled.div`
+const WorldShell = styled.div`
+  position: relative;
   height: 100vh;
-  display: flex;
-  gap: 14px;
-  padding: 14px;
-`;
-
-const Sidebar = styled.aside`
-  flex: 0 0 244px;
+  width: 100vw;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
-  padding: 22px 16px 16px;
-  gap: 26px;
-  border-radius: 26px;
-  background:
-    radial-gradient(120% 52% at 50% -8%, rgba(255,255,255,0.10), transparent 62%),
-    linear-gradient(180deg, rgba(255,255,255,0.028), rgba(255,255,255,0.006));
-  border: 1px solid ${({ theme }) => theme.glassBorder};
-  backdrop-filter: ${({ theme }) => theme.blur};
-  -webkit-backdrop-filter: ${({ theme }) => theme.blur};
-  box-shadow:
-    inset 0 1px 0 ${({ theme }) => theme.glassHi},
-    inset 0 -1px 0 rgba(255,255,255,0.06),
-    0 24px 60px rgba(0,0,0,0.34);
 `;
 
-const Brand = styled.div`
+const TopBar = styled.header`
+  flex: 0 0 auto;
+  z-index: 40;
+  height: 66px;
+  padding: 0 22px;
+  background: #15171c;
+  border-bottom: 2px solid #000000;
+`;
+
+const TopBarInner = styled.div`
+  height: 100%;
+  max-width: 1280px;
+  margin: 0 auto;
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 12px;
-  padding: 0 6px;
 `;
 
-const BrandOrb = styled.div`
-  position: relative;
-  width: 42px; height: 42px;
-  border-radius: 14px;
-  display: grid; place-items: center;
-
-  /* slowly rotating conic aurora ring */
-  &::before {
-    content: "";
-    position: absolute;
-    inset: -3px;
-    border-radius: inherit;
-    background: conic-gradient(from 0deg, #7df2c5, #8b8dff, #ff6b8f, #ffa26b, #7df2c5);
-    filter: blur(6px);
-    opacity: 0.7;
-    animation: spin-slow 9s linear infinite;
-    z-index: -1;
-  }
-`;
-
-const BrandIcon = styled.div`
-  width: 42px; height: 42px; border-radius: 14px;
-  background: linear-gradient(135deg, #7df2c5, #8b8dff);
-  display: grid; place-items: center; color: #052018;
-  box-shadow: inset 0 1px 0 rgba(255,255,255,0.5), inset 0 -6px 12px rgba(0,0,0,0.18);
-`;
-
-const BrandText = styled.div`
-  font-family: ${({ theme }) => theme.fontDisplay};
-  font-weight: 800; font-size: 13px; line-height: 1.15; letter-spacing: 0.08em;
-  em { font-style: italic; color: ${({ theme }) => theme.accent}; font-weight: 700; }
-`;
-
-const NavList = styled.nav`
-  display: flex; flex-direction: column; gap: 5px; flex: 1;
-`;
-
-const NavItem = styled(NavLink)`
-  position: relative;
-  display: flex; align-items: center; gap: 12px;
-  padding: 11px 14px;
-  border-radius: 15px;
-  border: 1px solid transparent;
-  color: ${({ theme }) => theme.textSoft}; text-decoration: none;
-  font-size: 13.5px; font-weight: 550;
-  transition: background 0.2s, color 0.2s, border-color 0.2s, transform 0.15s cubic-bezier(0.34,1.56,0.64,1);
+const BrandCrest = styled.button`
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 8px 4px 2px;
+  border-radius: 12px;
+  border: none;
+  background: transparent;
+  color: ${({ theme }) => theme.text};
+  transition: transform 0.12s ease;
 
   &:hover {
-    background: ${({ theme }) => theme.glass};
-    color: ${({ theme }) => theme.text};
     transform: translateY(-1px);
   }
-  &:active { transform: scale(0.97); }
-  &.active {
-    background: linear-gradient(135deg, rgba(125,242,197,0.16), rgba(139,141,255,0.16));
-    border-color: rgba(255,255,255,0.22);
-    color: ${({ theme }) => theme.text};
-    box-shadow: inset 0 1px 0 rgba(255,255,255,0.25), 0 8px 22px rgba(0,0,0,0.25);
-  }
-  &.active svg {
-    color: ${({ theme }) => theme.accent};
-    filter: drop-shadow(0 0 7px rgba(125,242,197,0.65));
+  &:active {
+    transform: translateY(1px);
   }
 `;
 
-const SidebarFooter = styled.div`
-  display: flex; flex-direction: column; gap: 10px;
+const CrestBadge = styled.span<{ $live: boolean }>`
+  width: 36px;
+  height: 36px;
+  flex: 0 0 auto;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  background: ${({ $live }) => ($live ? "#d8ff00" : "#3a3e4a")};
+  color: ${({ $live }) => ($live ? "#101114" : "#b0b4c0")};
+  border: 2px solid #000000;
+  box-shadow: 3px 3px 0 #000000;
+  transition: background 0.2s ease, color 0.2s ease;
 `;
 
-const FooterRow = styled.div`
-  display: flex; align-items: center; justify-content: space-between;
-  padding: 0 14px; font-size: 11px;
-  .label { color: ${({ theme }) => theme.textDim}; letter-spacing: .08em; font-weight: 600; }
-  .state { font-weight: 700; }
-  .state.ok { color: ${({ theme }) => theme.success}; }
-  .state.warn { color: ${({ theme }) => theme.warning}; }
-`;
-
-const ConnectionBadge = styled.div`
-  display: flex; align-items: center; gap: 10px;
-  padding: 12px 14px;
-  border-radius: 15px;
-  background: ${({ theme }) => theme.glass};
-  border: 1px solid ${({ theme }) => theme.glassBorder};
-  box-shadow: inset 0 1px 0 rgba(255,255,255,0.14);
-  .dot {
-    width: 8px; height: 8px; border-radius: 50%;
-    background: ${({ theme }) => theme.danger};
-    box-shadow: 0 0 10px currentColor;
-    animation: dot-breathe 2.4s ease-in-out infinite;
-  }
-  div { display: flex; flex-direction: column; line-height: 1.25; }
-  b { font-size: 13px; }
-  span { font-size: 11px; color: ${({ theme }) => theme.textDim}; }
-
-  @keyframes dot-breathe {
-    0%, 100% { opacity: 1; }
-    50% { opacity: 0.45; }
-  }
-`;
-
-const SoundboardBtn = styled(LiquidButton).attrs({ variant: "glass", size: "sm" })`
-  width: 100%;
-  justify-content: flex-start;
-  gap: 10px;
-  padding: 0 14px;
-  font-size: 12px;
-  svg { color: ${({ theme }) => theme.accent}; }
-  span { flex: 1; justify-content: flex-start; }
-`;
-
-/* ————————————————————————— Main column ————————————————————————— */
-
-const Right = styled.div`
-  flex: 1;
-  min-width: 0;
+const CrestWord = styled.div`
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  align-items: flex-start;
+  line-height: 1.1;
+  white-space: nowrap;
+  b {
+    font-family: ${({ theme }) => theme.fontDisplay};
+    font-size: 12px;
+    font-weight: 900;
+    letter-spacing: 0.03em;
+  }
 `;
 
-const Main = styled.main`
+const StatusDot = styled.div<{ $paused: boolean }>`
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 3px;
+  i {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: ${({ $paused }) => ($paused ? "#ff5a1f" : "#d8ff00")};
+  }
+  span {
+    font-size: 10px;
+    font-weight: 700;
+    color: ${({ $paused }) => ($paused ? "#ff5a1f" : "#d8ff00")};
+    letter-spacing: 0.03em;
+  }
+`;
+
+const ChapterRibbon = styled.nav`
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 999px;
+  border: 2px solid #262932;
+  background: #0b0c0f;
+  flex: 0 1 auto;
+  min-width: 0;
+`;
+
+const ActivePill = styled.div<{ $ready: boolean }>`
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 0;
+  border-radius: 999px;
+  background: #d8ff00;
+  border: 1.5px solid #000000;
+  pointer-events: none;
+  opacity: ${({ $ready }) => ($ready ? 1 : 0)};
+  transition:
+    transform 0.28s cubic-bezier(0.22, 1.18, 0.36, 1),
+    width 0.28s cubic-bezier(0.22, 1.18, 0.36, 1),
+    opacity 0.16s ease;
+`;
+
+const ChapterLink = styled(NavLink)`
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 13px;
+  border-radius: 999px;
+  text-decoration: none;
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  color: ${({ theme }) => theme.textSoft};
+  transition: color 0.15s ease;
+
+  &:hover:not(.active) {
+    color: #ffffff;
+  }
+  &.active {
+    color: #101114;
+    font-weight: 800;
+  }
+  &.active svg {
+    color: #101114;
+  }
+
+  @media (max-width: 1120px) {
+    padding: 0 9px;
+    font-size: 11.5px;
+    gap: 5px;
+  }
+`;
+
+const AmbientTools = styled.div`
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+`;
+
+const UpdatePill = styled.button`
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 34px;
+  padding: 0 11px;
+  border-radius: 9px;
+  white-space: nowrap;
+  border: 2px solid #000000;
+  background: #d8ff00;
+  color: #101114;
+  font-size: 11.5px;
+  font-weight: 900;
+  box-shadow: 3px 3px 0 #000000;
+  transition: transform 0.11s ease, box-shadow 0.11s ease, background 0.14s ease;
+
+  &:hover {
+    background: #e4ff47;
+    transform: translate(-1px, -1px);
+    box-shadow: 4px 4px 0 #000000;
+  }
+  &:active {
+    transform: translate(2px, 2px);
+    box-shadow: 1px 1px 0 #000000;
+  }
+`;
+
+const SignalBeacon = styled.button<{ $live: boolean }>`
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 9px;
+  white-space: nowrap;
+  border: 2px solid #000000;
+  background: ${({ $live }) => ($live ? "#262932" : "#1c1e24")};
+  color: #f6f4ee;
+  font-size: 12px;
+  font-weight: 800;
+  box-shadow: 3px 3px 0 #000000;
+  transition: transform 0.11s ease, box-shadow 0.11s ease, border-color 0.14s ease;
+
+  &:hover {
+    transform: translate(-1px, -1px);
+    box-shadow: 4px 4px 0 ${({ $live }) => ($live ? "#d8ff00" : "#000000")};
+  }
+  &:active {
+    transform: translate(2px, 2px);
+    box-shadow: 1px 1px 0 #000000;
+  }
+  .led {
+    width: 8px;
+    height: 8px;
+    flex: 0 0 auto;
+    border-radius: 50%;
+    background: ${({ $live }) => ($live ? "#d8ff00" : "#6c7280")};
+    border: 1px solid #000000;
+    animation: ${({ $live }) => ($live ? "dot-breathe 2.2s ease-in-out infinite" : "none")};
+  }
+  b { font-weight: 900; letter-spacing: 0.02em; }
+`;
+
+const SoundboardBtn = styled.button`
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 13px;
+  border-radius: 9px;
+  white-space: nowrap;
+  border: 2px solid #000000;
+  background: #ff5a1f;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 800;
+  box-shadow: 3px 3px 0 #000000;
+  transition: transform 0.11s ease, box-shadow 0.11s ease, background 0.14s ease;
+
+  svg { color: #ffffff; flex: 0 0 auto; }
+  &:hover {
+    background: #ff6e3a;
+    transform: translate(-1px, -1px);
+    box-shadow: 4px 4px 0 #000000;
+  }
+  &:active {
+    transform: translate(2px, 2px);
+    box-shadow: 1px 1px 0 #000000;
+  }
+`;
+
+const ToolOrb = styled(NavLink)`
+  width: 34px;
+  height: 34px;
+  flex: 0 0 auto;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  text-decoration: none;
+  color: #f6f4ee;
+  border: 2px solid #000000;
+  background: #262932;
+  box-shadow: 3px 3px 0 #000000;
+  transition: transform 0.11s ease, box-shadow 0.11s ease, background 0.14s ease, color 0.14s ease;
+
+  &:hover {
+    transform: translate(-1px, -1px);
+    box-shadow: 4px 4px 0 #d8ff00;
+  }
+  &:active {
+    transform: translate(2px, 2px);
+    box-shadow: 1px 1px 0 #000000;
+  }
+  &.active {
+    background: #d8ff00;
+    color: #101114;
+  }
+`;
+
+const StageScroll = styled.main`
   flex: 1;
   min-height: 0;
-  overflow: hidden;
-  position: relative;
-`;
-
-const Content = styled.div`
-  height: 100%;
   overflow-y: auto;
-  padding: 0 8px 8px;
-  animation: page-in 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+  overflow-x: hidden;
+  scroll-behavior: smooth;
 `;
 
-/** Floating glass dock: system status strip on top, player bar below. */
-const Dock = styled.div`
-  border-radius: 22px;
-  background:
-    radial-gradient(120% 60% at 50% -20%, rgba(255,255,255,0.09), transparent 62%),
-    linear-gradient(180deg, rgba(255,255,255,0.026), rgba(255,255,255,0.008));
-  border: 1px solid ${({ theme }) => theme.glassBorder};
-  backdrop-filter: ${({ theme }) => theme.blur};
-  -webkit-backdrop-filter: ${({ theme }) => theme.blur};
-  box-shadow:
-    inset 0 1px 0 ${({ theme }) => theme.glassHi},
-    inset 0 -1px 0 rgba(255,255,255,0.06),
-    0 24px 60px rgba(0,0,0,0.38);
-  overflow: hidden;
-`;
-
-const StatusBar = styled.div`
-  height: 42px;
-  display: flex;
-  align-items: center;
-  gap: 28px;
-  padding: 0 24px;
-  font-size: 12px;
-  border-bottom: 1px solid ${({ theme }) => theme.borderSoft};
-`;
-
-const StatusItem = styled.div<{ right?: boolean }>`
-  display: flex; align-items: center; gap: 8px; color: ${({ theme }) => theme.textSoft};
-  ${({ right }) => (right ? "margin-left:auto;" : "")}
-  .sig { color: ${({ theme }) => theme.text}; font-weight: 700; }
-`;
-
-const StatusIcon = styled.span<{ live?: boolean }>`
-  display: grid; place-items: center;
-  color: ${({ theme, live }) => (live ? theme.success : theme.textDim)};
-  ${({ live }) => (live ? "filter: drop-shadow(0 0 6px rgba(94,242,155,0.6));" : "")}
-`;
-
-const StatusPill = styled.span<{ live?: boolean }>`
-  font-size: 11px; font-weight: 700;
-  color: ${({ theme, live }) => (live ? theme.success : theme.textDim)};
+const ChapterView = styled.div`
+  min-height: 100%;
+  animation: page-in 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 `;

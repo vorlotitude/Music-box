@@ -276,7 +276,7 @@ describe("Closed loop: CS2 State → Event → Rule → Audio", () => {
       }
     });
     ruleEngine2.setRules([
-      rule({ id: "r_lol_win", event: "GAME_END", action: { type: "PLAY_AUDIO", assetId: "victory.mp3" } }),
+      rule({ id: "r_lol_win", game: "lol", event: "GAME_END", action: { type: "PLAY_AUDIO", assetId: "victory.mp3" } }),
     ]);
 
     // Gameflow reaches InProgress → GAME_START (fresh session).

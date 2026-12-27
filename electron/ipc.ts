@@ -3,6 +3,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { JsonStore, CollectionName } from "./store/JsonStore";
 import { probeDuration } from "./media/meta";
+import { installCs2Config, installCs2ConfigToDir } from "./cs2/cfgInstaller";
+import type { Macro, MacroRuntimeStatus } from "../core/src/macros/Macro";
 
 export const AUDIO_EXTENSIONS = ["mp3", "wav", "flac", "ogg", "m4a", "aac", "wma"];
 
@@ -22,8 +24,28 @@ export interface IpcDeps {
   authorizeMedia: (filePath: string) => string | null;
   /** Called after any settings change so main can re-apply OS-facing behavior. */
   onSettingsChanged?: () => void;
+  /** Called whenever the audio assets collection mutates so auxiliary windows refresh. */
+  onAssetsChanged?: () => void;
   /** Reflect the live tray "Pause Reaction" label from the renderer's state. */
   setReactPaused?: (paused: boolean) => void;
+  /** List capturable windows for the VALORANT calibration picker. */
+  listCaptureWindows?: () => Promise<{ id: string; name: string; thumbnail: string }[]>;
+  /** Select the only window a subsequent getDisplayMedia call may capture. */
+  selectCaptureSource?: (id: string) => void;
+  /** Current VALORANT window detection / safe-mode state. */
+  getValorantStatus?: () => { detected: boolean; safeMode: boolean };
+  /** Called whenever the macros collection mutates so global hotkeys re-sync. */
+  onMacrosChanged?: () => void;
+  /** Current hotkey macro runtime status. */
+  getMacroStatus?: () => MacroRuntimeStatus;
+  /** Temporarily pause/resume macro triggers (e.g. while recording a hotkey). */
+  setMacroRecordingSuspended?: (suspended: boolean) => void;
+  /** Trigger a macro or unsaved draft on demand (with optional countdown delay). */
+  testMacro?: (input: {
+    macroId?: string;
+    draft?: Pick<Macro, "name" | "trigger" | "steps" | "stepDelayMs" | "defaultTextMode">;
+    delayMs?: number;
+  }) => Promise<{ ok: boolean; error?: string }>;
 }
 
 export function registerIpcHandlers(deps: IpcDeps): void {
@@ -68,7 +90,18 @@ export function registerIpcHandlers(deps: IpcDeps): void {
 
   handle("gmb:version", () => process.env.npm_package_version ?? "0.1.0");
 
-  handle("gmb:data-dir", () => store.getPath());
+  // ---- Passive VALORANT capture ----
+  handle("gmb:capture:list-windows", () => deps.listCaptureWindows?.() ?? []);
+  handle("gmb:capture:select", (_e, id: unknown) => {
+    if (typeof id !== "string" || id.length > 512) throw new Error("Invalid capture source id");
+    deps.selectCaptureSource?.(id);
+  });
+  handle(
+    "gmb:valorant:status",
+    () => deps.getValorantStatus?.() ?? { detected: false, safeMode: false },
+  );
+
+  handle("gmb:data-dir", () => path.dirname(store.getPath()));
 
   // ---- Runtime log (persisted to a dated file under userData/logs) ----
   handle("gmb:log:append", (_e, entry: { ts?: number; kind?: string; message?: string }) => {
@@ -82,12 +115,51 @@ export function registerIpcHandlers(deps: IpcDeps): void {
     const id = doc?.id;
     if (!id) throw new Error("store:put requires a doc.id");
     store.put(c, id, doc);
+    if (c === "macros") deps.onMacrosChanged?.();
+    if (c === "assets") deps.onAssetsChanged?.();
     return store.get(c, id);
   });
   handle("gmb:store:remove", (_e, c: CollectionName, id: string) => {
     store.remove(c, id);
+    if (c === "macros") deps.onMacrosChanged?.();
+    if (c === "assets") deps.onAssetsChanged?.();
   });
-  handle("gmb:store:clear", (_e, c: CollectionName) => store.clear(c));
+  handle("gmb:store:clear", (_e, c: CollectionName) => {
+    store.clear(c);
+    if (c === "macros") deps.onMacrosChanged?.();
+    if (c === "assets") deps.onAssetsChanged?.();
+  });
+
+  // ---- Hotkey Macros ----
+  handle(
+    "gmb:macro:status",
+    () =>
+      deps.getMacroStatus?.() ?? {
+        enabled: true,
+        active: false,
+        pauseReason: "disabled",
+        registeredTriggers: [],
+        failedMacroIds: [],
+      },
+  );
+  handle("gmb:macro:suspend", (_e, suspended: boolean) => {
+    deps.setMacroRecordingSuspended?.(suspended === true);
+    return deps.getMacroStatus?.() ?? null;
+  });
+  handle(
+    "gmb:macro:test",
+    (
+      _e,
+      input: {
+        macroId?: string;
+        draft?: Pick<Macro, "name" | "trigger" | "steps" | "stepDelayMs" | "defaultTextMode">;
+        delayMs?: number;
+      },
+    ) => {
+      if (!deps.testMacro) return { ok: false, error: "Macro engine unavailable" };
+      return deps.testMacro(input ?? {});
+    },
+  );
 
   // ---- Settings ----
   handle("gmb:settings:get", () => store.get("settings", "main") ?? {});
@@ -173,6 +245,42 @@ export function registerIpcHandlers(deps: IpcDeps): void {
     return scanAudioDir(dir, 0).flatMap((f) => {
       const p = deps.authorizeMedia(f.path);
       return p ? [{ ...f, path: p }] : [];
+    });
+  });
+
+  /**
+   * Write CS2's GSI cfg into the discovered Steam library. The port comes from
+   * the live settings so the file always matches the running GSI server; the
+   * renderer never supplies a path, so this cannot be used to write elsewhere.
+   */
+  handle("gmb:cs2:install-config", () => {
+    const settings = (store.get("settings", "main") ?? {}) as {
+      gsiPort?: number;
+      gsiSharedSecret?: string;
+    };
+    const port = Number(settings.gsiPort);
+    return installCs2Config({
+      port: Number.isFinite(port) && port > 0 ? port : 3001,
+      secret: typeof settings.gsiSharedSecret === "string" ? settings.gsiSharedSecret : "",
+    });
+  });
+
+  /** Manual fallback: let the user pick their CS2 / Steam / cfg directory. */
+  handle("gmb:cs2:install-config-pick", async () => {
+    const win = getWindow();
+    const res = await dialog.showOpenDialog(win!, {
+      title: "Select CS2 or Steam folder",
+      properties: ["openDirectory"],
+    });
+    if (res.canceled || !res.filePaths[0]) return null;
+    const settings = (store.get("settings", "main") ?? {}) as {
+      gsiPort?: number;
+      gsiSharedSecret?: string;
+    };
+    const port = Number(settings.gsiPort);
+    return installCs2ConfigToDir(res.filePaths[0], {
+      port: Number.isFinite(port) && port > 0 ? port : 3001,
+      secret: typeof settings.gsiSharedSecret === "string" ? settings.gsiSharedSecret : "",
     });
   });
 

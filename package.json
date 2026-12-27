@@ -1,6 +1,6 @@
 {
   "name": "game-music-box",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Game Event → Reaction → Music / SFX companion app for CS2 and other games",
   "main": "dist/electron/main/index.js",
   "author": "vorlotitude",
@@ -22,8 +22,9 @@
   "scripts": {
     "dev": "concurrently -k \"vite\" \"tsc -p tsconfig.electron.json --watch\"",
     "dev:app": "npm run build:electron && electron .",
-    "build": "npm run typecheck && npm run build:renderer && npm run build:electron && electron-builder",
-    "build:dir": "npm run typecheck && npm run build:renderer && npm run build:electron && electron-builder --dir",
+    "build": "npm run typecheck && npm run build:renderer && npm run build:electron && electron-builder --config electron-builder.config.js",
+    "build:dir": "npm run typecheck && npm run build:renderer && npm run build:electron && electron-builder --config electron-builder.config.js --dir",
+    "build:installer": "node build/build-release.js",
     "build:renderer": "vite build",
     "build:electron": "tsc -p tsconfig.electron.json",
     "typecheck": "tsc --noEmit -p tsconfig.json",
@@ -41,6 +42,7 @@
     "@dnd-kit/utilities": "^3.2.2",
     "cors": "^2.8.5",
     "dayjs": "^1.11.13",
+    "electron-updater": "^6.8.11",
     "express": "^4.21.1",
     "howler": "^2.2.3",
     "lucide-react": "^0.468.0",
@@ -52,6 +54,7 @@
     "zustand": "^5.0.1"
   },
   "devDependencies": {
+    "@electron/fuses": "^1.8.0",
     "@testing-library/jest-dom": "^7.0.1",
     "@testing-library/react": "^16.3.3",
     "@testing-library/user-event": "^14.6.7",
@@ -76,27 +79,5 @@
     "typescript": "^5.7.2",
     "vite": "^6.0.3",
     "vitest": "^2.1.8"
-  },
-  "build": {
-    "appId": "com.yourcompany.gamemusicbox",
-    "productName": "Game Music Box",
-    "artifactName": "${productName}-${version}-${os}-${arch}.${ext}",
-    "directories": {
-      "output": "release"
-    },
-    "files": [
-      "dist/**/*",
-      "package.json",
-      "!**/*.map"
-    ],
-    "nsis": {
-      "oneClick": false,
-      "allowToChangeInstallationDirectory": true
-    },
-    "win": {
-      "target": "nsis",
-      "publisherName": "Game Music Box",
-      "icon": "build/icon.ico"
-    }
   }
 }

@@ -21,6 +21,9 @@ vi.mock("../bridge", () => ({
   bridge: {
     openAudioFiles: vi.fn(async () => [] as { path: string; name: string; size: number }[]),
     settingsSave: vi.fn(async () => ({}) as Record<string, unknown>),
+    storePut: vi.fn(async (_c: string, doc: Record<string, unknown>) => doc),
+    storeAll: vi.fn(async () => []),
+    settingsGet: vi.fn(async () => ({})),
   },
 }));
 
@@ -36,7 +39,7 @@ function renderPage() {
 
 describe("Onboarding", () => {
   beforeEach(() => {
-    useApp.setState({ settings: useApp.getState().settings, assets: [] });
+    useApp.setState({ settings: { ...useApp.getState().settings, language: "en", onboarded: false }, assets: [], boxes: [], rules: [] });
   });
 
   it("walks through the 5 steps and finishes into the app", async () => {
@@ -65,5 +68,23 @@ describe("Onboarding", () => {
     await user.click(screen.getByRole("button", { name: /start using/i }));
     expect(bridge.settingsSave).toHaveBeenCalledWith(expect.objectContaining({ onboarded: true }));
     expect(useApp.getState().settings.onboarded).toBe(true);
+  });
+
+  it("fresh init ships with zero pre-bundled music, rules, or boxes, and Step 4 creates a box and advances", async () => {
+    await useApp.getState().init();
+    expect(useApp.getState().assets).toEqual([]);
+    expect(useApp.getState().rules).toEqual([]);
+    expect(useApp.getState().boxes).toEqual([]);
+
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(screen.getByRole("button", { name: /get started/i }));
+    await user.click(screen.getByRole("button", { name: /next/i }));
+    await user.click(screen.getByRole("button", { name: /skip for now/i }));
+
+    await user.click(screen.getByRole("button", { name: /create music box/i }));
+    expect(await screen.findByText(/you're all set/i)).toBeInTheDocument();
+    expect(useApp.getState().boxes).toHaveLength(1);
+    expect(useApp.getState().boxes[0].rules).toEqual([]);
   });
 });

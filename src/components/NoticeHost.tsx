@@ -1,15 +1,9 @@
-import styled from "styled-components";
-import { X } from "lucide-react";
+import styled, { keyframes } from "styled-components";
+import { X, Info, AlertTriangle, AlertCircle } from "lucide-react";
 import { LiquidButton } from "./liquid";
 import { useApp, type Notice } from "../state/useApp";
 import { useT } from "../i18n";
 
-/**
- * User-facing status/error host (§26). Renders engine-translated notices
- * (audio unavailable, game disconnected, ...) as dismissible liquid-glass
- * toasts. Purely a view: notice data comes from the store, which the
- * app layer feeds.
- */
 export function NoticeHost() {
   const t = useT();
   const notices = useApp((s) => s.notices);
@@ -19,20 +13,35 @@ export function NoticeHost() {
     <Host aria-live="polite">
       {notices.map((n) => (
         <Toast key={n.id} $kind={n.kind}>
+          <KindIcon $kind={n.kind}>
+            {n.kind === "error" ? (
+              <AlertCircle size={15} />
+            ) : n.kind === "warn" ? (
+              <AlertTriangle size={15} />
+            ) : (
+              <Info size={15} />
+            )}
+          </KindIcon>
           <Text>{n.text}</Text>
           <Dismiss aria-label={t("notice.dismiss")} onClick={() => dismiss(n.id)}>
-            <X size={14} />
+            <X size={13} />
           </Dismiss>
+          <ProgressBar $kind={n.kind} />
         </Toast>
       ))}
     </Host>
   );
 }
 
+const shrink = keyframes`
+  from { transform: scaleX(1); }
+  to   { transform: scaleX(0); }
+`;
+
 const Host = styled.div`
   position: fixed;
-  top: 26px;
-  right: 26px;
+  top: 78px;
+  right: 22px;
   z-index: 1000;
   display: flex;
   flex-direction: column;
@@ -40,61 +49,59 @@ const Host = styled.div`
   width: min(360px, calc(100vw - 36px));
 `;
 
-const kindColor = {
-  info: "accent",
-  warn: "accentWarm",
-  error: "danger",
+const shadowAccent = {
+  info: "#d8ff00",
+  warn: "#ff5a1f",
+  error: "#ff4655",
 } as const;
 
 const Toast = styled.div<{ $kind: Notice["kind"] }>`
+  position: relative;
   display: flex;
   align-items: flex-start;
   gap: 10px;
-  padding: 13px 15px;
-  border-radius: 18px;
-  background:
-    radial-gradient(140% 100% at 10% -20%, rgba(255,255,255,0.12), transparent 60%),
-    rgba(255,255,255,0.02);
-  backdrop-filter: ${({ theme }) => theme.blur};
-  -webkit-backdrop-filter: ${({ theme }) => theme.blur};
-  border: 1px solid ${({ theme }) => theme.glassBorder};
-  box-shadow:
-    inset 0 1px 0 ${({ theme }) => theme.glassHi},
-    0 18px 44px rgba(0,0,0,0.4);
+  padding: 12px 12px 15px 14px;
+  border-radius: 14px;
+  background: #f4f1e8;
+  color: #101114;
+  border: 2.5px solid #000000;
+  box-shadow: 5px 5px 0 ${({ $kind }) => shadowAccent[$kind]};
   overflow: hidden;
-  animation: toast-in 0.34s cubic-bezier(0.34, 1.56, 0.64, 1);
-  transition: border-color 0.2s, transform 0.2s;
+  animation: toast-in 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+`;
 
-  /* tinted aurora glow bleeding from the left edge */
-  &::before {
-    content: "";
-    position: absolute;
-    left: 0; top: 12%; bottom: 12%;
-    width: 3px;
-    border-radius: 99px;
-    background: ${({ theme, $kind }) => theme[kindColor[$kind]]};
-    box-shadow: 0 0 14px ${({ theme, $kind }) => theme[kindColor[$kind]]};
-  }
-  &:hover {
-    border-color: rgba(255,255,255,0.28);
-    transform: translateX(-2px);
-  }
+const ProgressBar = styled.span<{ $kind: Notice["kind"] }>`
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 4px;
+  transform-origin: left;
+  background: ${({ $kind }) => shadowAccent[$kind]};
+  animation: ${shrink} 6s linear forwards;
+`;
 
-  @keyframes toast-in {
-    0%   { opacity: 0; transform: translateX(22px) scale(0.94); }
-    70%  { opacity: 1; transform: translateX(-2px) scale(1.01); }
-    100% { opacity: 1; transform: translateX(0) scale(1); }
-  }
+const KindIcon = styled.span<{ $kind: Notice["kind"] }>`
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  flex: 0 0 auto;
+  background: #101114;
+  color: ${({ $kind }) => shadowAccent[$kind]};
 `;
 
 const Text = styled.span`
   flex: 1;
-  font-size: 13px;
-  line-height: 1.45;
-  color: ${({ theme }) => theme.text};
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.5;
+  color: #101114;
 `;
 
-const Dismiss = styled(LiquidButton).attrs({ variant: "glass", size: "xs", shape: "circle" })`
-  color: ${({ theme }) => theme.textDim};
+const Dismiss = styled(LiquidButton).attrs({ variant: "cream", size: "xs", shape: "circle" })`
+  width: 26px;
+  height: 26px;
   svg { width: 12px; height: 12px; }
 `;

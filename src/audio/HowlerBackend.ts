@@ -51,6 +51,8 @@ interface Target {
   primary: boolean;
   /** Per-sink gain: the virtual-mic path (teammates) runs quieter. */
   gain: number;
+  /** Independent minimum volume for VOICE_CHAT so low headphone masterVolume doesn't drop below CS2's voice gate. */
+  voiceChatFloor?: number;
 }
 
 /**
@@ -103,9 +105,17 @@ export class HowlerBackend implements AudioBackend {
       } catch {
         /* best-effort */
       }
-      const h = this.makeHowl(url, volume * TEAMMATE_VOLUME_SCALE, true, cableSinkId, onEndedOnce);
+      const floor = opts?.voiceChatVolume;
+      const cableVol =
+        volume <= 0
+          ? 0
+          : floor !== undefined
+            ? Math.min(1, Math.max(0, floor))
+            : Math.min(1, volume * TEAMMATE_VOLUME_SCALE);
+      console.log(`[gmb-routing] VOICE_CHAT volume=${cableVol.toFixed(3)} (speaker=${volume.toFixed(3)}, voiceChat=${floor ?? "auto"})`);
+      const h = this.makeHowl(url, cableVol, true, cableSinkId, onEndedOnce);
       if (h) {
-        targets.push({ howl: h, primary: false, gain: TEAMMATE_VOLUME_SCALE });
+        targets.push({ howl: h, primary: false, gain: TEAMMATE_VOLUME_SCALE, voiceChatFloor: floor });
       } else {
         console.log("[gmb-routing] VOICE_CHAT howl construction FAILED");
       }
@@ -124,7 +134,15 @@ export class HowlerBackend implements AudioBackend {
   }
 
   setVolume(handleId: string, volume: number): void {
-    for (const t of this.handles.get(handleId) ?? []) t.howl.volume(volume * t.gain);
+    for (const t of this.handles.get(handleId) ?? []) {
+      const nextVol =
+        t.voiceChatFloor !== undefined
+          ? volume <= 0
+            ? 0
+            : Math.min(1, Math.max(0, t.voiceChatFloor))
+          : volume * t.gain;
+      t.howl.volume(nextVol);
+    }
   }
 
   async fade(handleId: string, targetVolume: number, fadeMs: number): Promise<void> {

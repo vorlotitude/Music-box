@@ -3,6 +3,7 @@ import { v4 as uuid } from "uuid";
 import type { AudioAsset } from "@core/library/AudioAsset";
 import type { MusicBox, Rule } from "@core/rules/Rule";
 import type { SessionSnapshot } from "@core/events/GameEvent";
+import type { Macro, MacroRuntimeStatus } from "@core/macros/Macro";
 import type { LogEntry } from "../domain/GameController";
 import { buildBoxExport, deserializeBoxExport } from "../domain/boxPort";
 import { extractAudioFromFile } from "../audio/videoExtract";
@@ -34,6 +35,16 @@ export interface DefaultSettings {
   startMonitoringGames: boolean;
   /** Whether global reaction hotkeys are registered (Ctrl+Shift+M / P etc.). */
   shortcutsEnabled: boolean;
+  /** Whether custom hotkey macros are enabled globally. */
+  macrosEnabled: boolean;
+  /** Auto-pause macro hotkeys while the Game Music Box window is focused (prevents typing conflicts). */
+  macroSuspendWhenFocused: boolean;
+  /** Keep the floating soundboard pinned at the highest topmost tier when open. */
+  floatingAlwaysOnTop: boolean;
+  /** Open and interact with the floating soundboard without stealing focus from games. */
+  floatingNoFocus: boolean;
+  /** Floating soundboard window opacity (0.35..1). */
+  floatingOpacity: number;
   /** First-run onboarding was completed. */
   onboarded: boolean;
 }
@@ -57,6 +68,11 @@ export const DEFAULT_SETTINGS: DefaultSettings = {
   language: "en",
   startMonitoringGames: true,
   shortcutsEnabled: true,
+  macrosEnabled: true,
+  macroSuspendWhenFocused: true,
+  floatingAlwaysOnTop: true,
+  floatingNoFocus: true,
+  floatingOpacity: 0.94,
   onboarded: false,
 };
 
@@ -67,151 +83,13 @@ export interface Notice {
   text: string;
 }
 
-/**
- * Default CS2 reaction presets guaranteed by the app on first load. Seeding runs
- * inside the app's own process (renderer storePut → main JsonStore), so it
- * writes reliably to the user's store regardless of where the data dir lives.
- * Idempotent: entries already present by id are left untouched; nothing is
- * removed.
- */
-interface Cs2SfxDef {
-  id: string;
-  file: string;
-  title: string;
-  duration: number;
-}
-
-interface Cs2RuleDef {
-  id: string;
-  name: string;
-  event: Rule["event"];
-  priority: number;
-  cooldownMs: number;
-}
-
-const CS2_SFX: Cs2SfxDef[] = [
-  { id: "vx_cs2_round_win_01", file: "vx_cs2_round_win_01.wav", title: "回合胜利", duration: 1.38 },
-  { id: "vx_cs2_round_loss_01", file: "vx_cs2_round_loss_01.wav", title: "回合失败", duration: 1.24 },
-  { id: "vx_cs2_game_start_01", file: "vx_cs2_game_start_01.wav", title: "游戏开始/换边", duration: 0.55 },
-  { id: "vx_cs2_grenade_01", file: "vx_cs2_grenade_01.wav", title: "投掷手雷", duration: 0.7 },
-  { id: "vx_cs2_flash_01", file: "vx_cs2_flash_01.wav", title: "闪光弹", duration: 0.28 },
-  { id: "vx_cs2_smoke_01", file: "vx_cs2_smoke_01.wav", title: "烟雾弹", duration: 0.8 },
-  { id: "vx_cs2_plant_01", file: "vx_cs2_plant_01.wav", title: "成功下包", duration: 0.6 },
-  { id: "vx_cs2_half_01", file: "vx_cs2_half_01.wav", title: "半场换边", duration: 0.7 },
-  { id: "vx_cs2_ace_01", file: "vx_cs2_ace_01.wav", title: "五杀", duration: 0.9 },
-];
-
-const CS2_RULES: Cs2RuleDef[] = [
-  { id: "ru_9f1c2e3a4b5d4c6e8a7f9b0c1d2e3f41", name: "回合胜利", event: "ROUND_WIN", priority: 95, cooldownMs: 8000 },
-  { id: "ru_1a2b3c4d5e6f4a7b8c9d0e1f2a3b4c52", name: "回合失败", event: "ROUND_LOSS", priority: 90, cooldownMs: 8000 },
-  { id: "ru_3c4d5e6f7a8b4c9d0e1f2a3b4c5d6e63", name: "回合准备阶段", event: "FREEZETIME_START", priority: 20, cooldownMs: 5000 },
-  { id: "ru_5e6f7a8b9c0d4e1f2a3b4c5d6e7f8a74", name: "投掷手雷", event: "GRENADE_THROW", priority: 30, cooldownMs: 1200 },
-  { id: "ru_abc1234567894def0a1b2c3d4e5f6a85", name: "闪光弹", event: "FLASH_THROW", priority: 30, cooldownMs: 1200 },
-  { id: "ru_def456789abc4f0123456789abcdef96", name: "烟雾弹", event: "SMOKE_THROW", priority: 30, cooldownMs: 1200 },
-  { id: "ru_bombplanted_gmb_2026", name: "成功下包", event: "BOMB_PLANTED", priority: 40, cooldownMs: 5000 },
-  { id: "ru_halftime_gmb_2026", name: "半场换边", event: "HALFTIME", priority: 20, cooldownMs: 5000 },
-  { id: "ru_fivekill_gmb_2026", name: "五杀", event: "FIVE_KILL", priority: 100, cooldownMs: 8000 },
-];
-
-async function ensureCs2Defaults(
-  current: { assets: AudioAsset[]; boxes: MusicBox[]; rules: Rule[] },
-): Promise<{ assets: AudioAsset[]; boxes: MusicBox[]; rules: Rule[] }> {
-  const dataDir = await bridge.dataDir();
-  const audioDir = `${dataDir}/audio`.replace(/\//g, "\\");
-  const now = Date.now();
-
-  const assets = [...current.assets];
-  const rules = [...current.rules];
-  const haveAsset = new Set(assets.map((a) => a.id));
-  const haveRule = new Set(rules.map((r) => r.id));
-
-  for (const s of CS2_SFX) {
-    if (haveAsset.has(s.id)) continue;
-    const asset: AudioAsset = {
-      id: s.id,
-      filePath: `${audioDir}/${s.file}`,
-      title: s.title,
-      artist: "",
-      album: "",
-      duration: s.duration,
-      genre: "",
-      tags: ["cs2-sfx"],
-      category: "imported",
-      volume: 1,
-      favorite: false,
-      addedAt: now,
-      playCount: 0,
-    };
-    const saved = (await bridge.storePut("assets", asset as any)) as AudioAsset;
-    assets.push(saved);
-  }
-
-  const eventAssetId: Record<string, string> = {
-    ROUND_WIN: "vx_cs2_round_win_01",
-    ROUND_LOSS: "vx_cs2_round_loss_01",
-    GAME_START: "vx_cs2_game_start_01",
-    GRENADE_THROW: "vx_cs2_grenade_01",
-    FLASH_THROW: "vx_cs2_flash_01",
-    SMOKE_THROW: "vx_cs2_smoke_01",
-    FREEZETIME_START: "vx_cs2_game_start_01",
-    BOMB_PLANTED: "vx_cs2_plant_01",
-    HALFTIME: "vx_cs2_half_01",
-    FIVE_KILL: "vx_cs2_ace_01",
-  };
-  for (const r of CS2_RULES) {
-    if (haveRule.has(r.id)) continue;
-    const rule: Rule = {
-      id: r.id,
-      name: r.name,
-      game: "cs2",
-      event: r.event,
-      conditions: [],
-      action: { type: "PLAY_AUDIO", assetId: eventAssetId[r.event] },
-      priority: r.priority,
-      cooldownMs: r.cooldownMs,
-      route: "BOTH",
-      enabled: true,
-      createdAt: now,
-      updatedAt: now,
-    };
-    const saved = (await bridge.storePut("rules", rule as any)) as Rule;
-    rules.push(saved);
-  }
-
-  let boxes = [...current.boxes];
-  const sixIds = CS2_RULES.map((r) => r.id);
-  const target = boxes.find((b) => b.game === "cs2") ?? boxes[0];
-  if (target) {
-    const merged = [...new Set([...target.rules, ...sixIds])];
-    if (merged.length !== target.rules.length) {
-      const box: MusicBox = { ...target, rules: merged, updatedAt: now };
-      const saved = (await bridge.storePut("boxes", box as any)) as MusicBox;
-      boxes = boxes.map((b) => (b.id === box.id ? saved : b));
-    }
-  } else {
-    const box: MusicBox = {
-      id: uuid(),
-      name: "默认 CS2",
-      description: "",
-      game: "cs2",
-      rules: sixIds,
-      volume: 0.8,
-      enabled: true,
-      createdAt: now,
-      updatedAt: now,
-    };
-    const saved = (await bridge.storePut("boxes", box as any)) as MusicBox;
-    boxes.push(saved);
-  }
-
-  return { assets, boxes, rules };
-}
-
 export interface AppState {
   ready: boolean;
   assets: AudioAsset[];
   boxes: MusicBox[];
   rules: Rule[];
+  macros: Macro[];
+  macroStatus: MacroRuntimeStatus | null;
   settings: DefaultSettings;
   session: SessionSnapshot;
   log: LogEntry[];
@@ -239,6 +117,10 @@ export interface AppState {
   removeRule: (id: string) => Promise<void>;
   exportBox: (id: string) => Promise<void>;
   importBoxFromFile: () => Promise<void>;
+  // hotkey macros
+  saveMacro: (macro: Macro) => Promise<Macro>;
+  removeMacro: (id: string) => Promise<void>;
+  setMacroStatus: (status: MacroRuntimeStatus) => void;
   // settings
   saveSettings: (patch: Partial<DefaultSettings>) => Promise<void>;
   // notices
@@ -261,6 +143,8 @@ export const useApp = create<AppState>((set, get) => ({
   assets: [],
   boxes: [],
   rules: [],
+  macros: [],
+  macroStatus: null,
   settings: DEFAULT_SETTINGS,
   session: {
     kills: 0, deaths: 0, assists: 0, wins: 0, losses: 0,
@@ -274,22 +158,32 @@ export const useApp = create<AppState>((set, get) => ({
   lcuConnected: false,
 
   init: async () => {
-    const [settings, assets, boxes, rules] = await Promise.all([
+    const [settings, assets, boxes, rules, macros, macroStatus] = await Promise.all([
       bridge.settingsGet(),
       bridge.storeAll("assets"),
       bridge.storeAll("boxes"),
       bridge.storeAll("rules"),
+      bridge.storeAll("macros"),
+      typeof bridge.macroStatus === "function" ? bridge.macroStatus().catch(() => null) : null,
     ]);
-    const seeded = await ensureCs2Defaults({
+    const saved = (settings ?? {}) as Partial<DefaultSettings>;
+    // Fresh installs follow the OS language automatically (zh on Chinese Windows,
+    // en otherwise) until the user explicitly chooses a language in Settings.
+    const detectedLang =
+      typeof navigator !== "undefined" && navigator.language?.toLowerCase().startsWith("zh")
+        ? "zh"
+        : "en";
+    set({
+      settings: {
+        ...DEFAULT_SETTINGS,
+        language: saved.language ?? detectedLang,
+        ...saved,
+      },
       assets: assets as AudioAsset[],
       boxes: boxes as MusicBox[],
       rules: rules as Rule[],
-    });
-    set({
-      settings: { ...DEFAULT_SETTINGS, ...(settings as any) },
-      assets: seeded.assets,
-      boxes: seeded.boxes,
-      rules: seeded.rules,
+      macros: (macros as Macro[]).sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0)),
+      macroStatus,
       ready: true,
     });
   },
@@ -423,6 +317,31 @@ export const useApp = create<AppState>((set, get) => ({
     for (const r of parsed.rules) await get().saveRule(r);
     await get().saveBox(parsed.box);
   },
+
+  saveMacro: async (macro) => {
+    const now = Date.now();
+    const next: Macro = {
+      ...macro,
+      id: macro.id || uuid(),
+      createdAt: macro.createdAt || now,
+      updatedAt: now,
+    };
+    await bridge.storePut("macros", next as unknown as Record<string, unknown>);
+    const exists = get().macros.some((m) => m.id === next.id);
+    set({
+      macros: exists
+        ? get().macros.map((m) => (m.id === next.id ? next : m))
+        : [...get().macros, next],
+    });
+    return next;
+  },
+
+  removeMacro: async (id) => {
+    await bridge.storeRemove("macros", id);
+    set({ macros: get().macros.filter((m) => m.id !== id) });
+  },
+
+  setMacroStatus: (macroStatus) => set({ macroStatus }),
 
   saveSettings: async (patch) => {
     const next = { ...get().settings, ...patch };

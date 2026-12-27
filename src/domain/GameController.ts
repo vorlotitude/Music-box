@@ -1,5 +1,9 @@
 import { CS2Adapter } from "@core/adapters/cs2/CS2Adapter";
 import { LolAdapter, LcuSnapshot } from "@core/adapters/lol/LolAdapter";
+import {
+  ValorantAdapter,
+  type ValorantObservation,
+} from "@core/adapters/valorant/ValorantAdapter";
 import { EventEngine } from "@core/engine/EventEngine";
 import { RuleEngine } from "@core/engine/RuleEngine";
 import { AudioEngine } from "@core/audio/AudioEngine";
@@ -57,15 +61,17 @@ export interface GameControllerOptions {
 let seq = 0;
 
 /**
- * 游戏内播放音乐盒音效时的音量系数：在设定音量基础上累计降低 65%（0.7 × 0.5）。
+ * 游戏内播放音乐盒音效时的基础音量系数（1.0 = 与底部主音量滑块 0~100% 线性对应，不再额外强制压低）。
  * 规则触发与试听共用该系数，保证试听与实际游戏中听到的音量一致。
  */
-export const IN_GAME_MUSIC_SCALE = 0.35;
+export const IN_GAME_MUSIC_SCALE = 1;
 
 export class GameController {
   readonly adapter = new CS2Adapter();
   /** League adapter — second concrete game proving the additive cross-game design (§3/§24). */
   readonly lolAdapter = new LolAdapter();
+  /** VALORANT adapter — fed by the passive screen-observation pipeline. */
+  readonly valorantAdapter = new ValorantAdapter();
   readonly eventEngine = new EventEngine();
   readonly ruleEngine = new RuleEngine();
   audio: AudioEngine;
@@ -158,11 +164,27 @@ export class GameController {
     this.eventEngine.dispatch(e);
   }
 
+  /**
+   * Feed one processed capture frame into the VALORANT adapter.
+   *
+   * The capture/vision pipeline lives in the renderer; the controller only sees
+   * normalized observations, so rules/audio stay game-agnostic.
+   */
+  handleValorantObservation(obs: ValorantObservation): void {
+    for (const ev of this.valorantAdapter.handleObservation(obs)) {
+      this.eventEngine.dispatch(ev);
+    }
+  }
+
   private onNormalized(e: UniversalGameEvent): void {
     this.log("event", `[${e.game.toUpperCase()}] ${e.type}`);
     // A new/ended match resets rule cooldowns so no stale rule stays silent.
     if (e.type === "GAME_START" || e.type === "GAME_END") {
       this.ruleEngine.resetCooldowns();
+    }
+    if (e.game === "valorant") {
+      if (e.type === "GAME_START") this.setConnection(true);
+      if (e.type === "GAME_END") this.setConnection(false);
     }
     // Keep the live session snapshot current even while reactions are paused,
     // but suppress firing any rule so nothing plays until the user resumes.

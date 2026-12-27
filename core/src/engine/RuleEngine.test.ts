@@ -87,6 +87,20 @@ describe("RuleEngine", () => {
     expect(engine.evaluate(makeEvent("ROUND_WIN"))).toBeNull();
   });
 
+  it("only fires rules for the event's own game (plus explicit any)", () => {
+    const engine = new RuleEngine();
+    engine.setRules([
+      makeRule({ id: "cs2", game: "cs2" }),
+      makeRule({ id: "any", game: "any" }),
+    ]);
+    // A VALORANT event must not trigger the CS2 rule.
+    const valorant = makeEvent("ROUND_WIN", { game: "valorant" });
+    expect(engine.evaluate(valorant)?.rule.id).toBe("any");
+    // The CS2 event prefers nothing game-specific over "any" except priority.
+    const cs2 = makeEvent("ROUND_WIN", { game: "cs2" });
+    expect(engine.evaluate(cs2)?.rule.id).toBe("cs2");
+  });
+
   it("resets cooldowns", () => {
     let now = 1000;
     const engine = new RuleEngine({ now: () => now });
