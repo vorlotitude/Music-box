@@ -1,0 +1,46 @@
+﻿Game Music Box（游戏音乐盒）法律声明、免责声明与使用条款
+Legal Notice, Disclaimer & End-User Terms (Version: 2026-12-29-v1)
+Official Repository: https://github.com/vorlotitude/Music-box
+Open-Source License: MIT License (Copyright © 2026 vorlotitude)
+
+========================================================================
+【重要提示 / IMPORTANT — 请在安装前仔细阅读】
+点击“我同意 / I Agree”并安装或使用本软件，即表示您已充分阅读、理解并自愿接受本声明、MIT 开源许可证及隐私声明的全部条款。如您不同意任何条款，请点击“取消 / Cancel”停止安装。
+========================================================================
+
+一、免费开源与“按现状”提供（AS IS）
+本软件为个人维护的免费、开源桌面工具，按“现状”及“现有”状态提供，不附带任何明示或默示担保（含适销性、特定用途适用性、兼容性、无缺陷或不侵权担保），作者不承诺持续维护或技术支持，并有权随时修改、暂停或终止更新服务。
+
+二、独立项目、商标边界与衍生分发声明
+1. 本软件与 Valve（Steam / CS2 / VAC）、Riot Games（VALORANT / League of Legends / Vanguard / LCU）、腾讯（无畏契约/英雄联盟国服 / ACE）、完美世界竞技平台、5E、FACEIT、Microsoft 及 VB-Audio 均无任何官方关联、授权或背书关系。
+2. MIT 许可仅授予代码著作权，不授予“Game Music Box”名称与图标商标权；任何第三方二次修改/分发版本必须更换名称并修改或移除官方更新源地址。
+
+三、反作弊、快捷键宏与账号风险特别警示（请重点注意）
+1. 在您于应用内勾选同意条款之前，后台监控、热键、宏及更新检查均不会启动。
+2. CS2 接入使用官方 GSI 本地回环（127.0.0.1）、进程名检测（Get-Process）及用户主动触发的 cfg 写入；英雄联盟读取本地非官方 LCU 回环接口；无畏契约仅在用户主动校准后进行只读窗口画面捕获（每 5 秒轮询标题触发安全模式，停用浮窗与宏）。
+3. 可选功能「快捷键宏」默认关闭（Opt-In）。用户主动开启并配置宏后，将生成临时脚本（%TEMP%\gmb-macro-worker-<pid>.ps1）并通过 PowerShell（-ExecutionPolicy Bypass）调用 Win32 API（WH_KEYBOARD_LL 全局键盘钩子、SendInput、粘贴模式临时纯文本剪贴板读写——非纯文本内容如图片/文件可能丢失，以及用于 UIPI 检测的进程令牌查询）。
+4. 诸多游戏及第三方竞技平台（VAC / FACEIT / 5E / 完美世界 / Vanguard / ACE 等）禁止任何宏、模拟输入或非官方接口工具。强烈建议在竞技/排位及第三方反作弊平台中保持快捷键宏关闭，并先在训练场或自定义模式测试。
+5. 作者绝不保证任何游戏厂商或反作弊系统允许本软件。一切警告、踢出、信任分下降、临时/永久/硬件码封禁或虚拟饰品损失，均由用户 100% 自行承担。
+
+四、用户内容、版权、第三方配置与语音/直播责任
+本软件不预置、不托管、不抓取也不分发任何受版权保护的第三方音视频。用户对其自行导入、从本地视频提取（保存在本机 %APPDATA%\game-music-box\audio\）、播放、通过虚拟麦克风传输或在直播/录屏中使用的全部音视频及图片独立承担版权与法律责任；作者不对第三方分享的 .gmb.json 配置文件提供审查或担保。严禁用于刷屏、恶意噪音、骚扰、辱骂、作弊或任何违法违规行为。
+
+五、听力安全、未签名程序、管理员权限与唯一官方渠道
+1. 请先调低音量测试后再佩戴耳机，防范高响度音频或虚拟麦克风声学回授（啸叫）造成听觉不适或损害。
+2. 本安装包未购买商业代码签名证书，SmartScreen 或杀毒软件可能弹出提示或误报 PowerShell 辅助脚本。请勿随意以管理员身份运行主程序（自行提权解决 UIPI 隔离的风险由用户自担）。
+3. 请仅从官方 GitHub Releases（https://github.com/vorlotitude/Music-box/releases）下载并核对 latest.yml 中的 SHA-512 校验和（同源哈希防文件损坏，不替代商业代码签名）。打包版仅在用户同意条款后，于启动约 4 秒向官方 GitHub Releases 发起一次只读版本检查（latest.yml，仅涉及标准 IP/User-Agent，不上传个人数据），绝不未经点击下载或安装。
+
+六、责任限制、强制性法律保留、适用法律与语言效力
+在适用法律允许的最大范围内，作者不对因使用或无法使用本软件造成的任何直接、间接、附带、特殊或后果性损失承担赔偿责任；但本条款不排除依据《中华人民共和国民法典》第 506 条等强制性法律不得免除之责任（如故意或重大过失致财产损失、依法不可免除的人身损害责任）。免费开源软件作者在法律允许范围内的累计责任上限为人民币 0 元。因用户故意或过失违约/违法直接导致作者遭受依法认定的第三方索赔或合理必要费用，用户应依法承担相应责任。若任何条款无效，其余条款仍完全有效。本条款适用中华人民共和国法律（不剥夺用户常居地强制性法定保护），中国大陆法域内以简体中文版为准（开源代码授权以 LICENSE 英文原文为准）。未满 18 周岁未成年人须在监护人同意与指导下使用。
+
+========================================================================
+ENGLISH SUMMARY
+========================================================================
+1. FREE & AS-IS: Game Music Box is free open-source software (MIT License) provided "AS IS" without warranties of any kind.
+2. NO AFFILIATION & TRADEMARKS: Independent project; not affiliated with Valve, Riot Games, Tencent, FACEIT, 5E, Perfect World, Microsoft, or VB-Audio. MIT licenses source copyright only—forks must rename the app and change/remove the official GitHub update feed URL.
+3. ANTI-CHEAT & MACRO RISK: Background monitors, hotkeys, macros, and update checks do not run until you accept terms in-app. Hotkey Macros are OFF by default (opt-in); when enabled, they run a local PowerShell (-ExecutionPolicy Bypass) Win32 helper using WH_KEYBOARD_LL, SendInput, temporary plain-text clipboard backup/restore (non-text clipboard data such as images/files may be lost), and UIPI token checks. Many competitive games/platforms prohibit ALL macros/input emulation—keep Hotkey Macros OFF in competitive/ranked play. No anti-cheat safety is guaranteed; you assume 100% of all account, ban, and virtual-item risks.
+4. COPYRIGHT & CONDUCT: Zero copyrighted music is bundled. You are solely responsible for rights to all audio/video/images you import, extract locally, play, route via virtual mic, or broadcast, and for any third-party .gmb.json files you import.
+5. SAFETY, UNSIGNED BUILDS & UPDATES: Test at low volume before wearing headphones to prevent sudden loud audio or virtual-mic feedback loops. Builds are unsigned; do not elevate to Administrator unnecessarily. Download only from official GitHub Releases. After terms acceptance, packaged builds make one read-only version check (latest.yml) after launch without uploading user data; downloads/installs require your explicit click.
+6. LIABILITY & GOVERNING LAW: To the maximum extent permitted by law, the author disclaims all liability for direct or consequential damages (subject to non-waivable statutory exceptions such as intentional misconduct, gross negligence, or mandatory personal-injury laws under PRC Civil Code Art. 506). Aggregate liability shall not exceed RMB 0 / USD 0 where permitted by law. In mainland China, the Simplified Chinese text prevails (MIT LICENSE governs source licensing).
+
+Full terms, privacy notice, and third-party open-source licenses (including MIT for bilalgursen/liquid-glass & elevate.exe, Python-2.0 for argparse, BlueOak-1.0.0 for sax at https://blueoakcouncil.org/license/1.0.0, ISC for lucide-react/semver/graceful-fs/at-least-node, and SIL OFL 1.1 for Inter/Sora fonts) are installed in resources/legal/ and available in the repository (DISCLAIMER.md, PRIVACY.md, THIRD_PARTY_NOTICES.md, LICENSE).

@@ -40,6 +40,7 @@ import {
   GripVertical,
   X,
   ListPlus,
+  Scale,
 } from "lucide-react";
 import {
   buildQuickChatSteps,
@@ -70,6 +71,7 @@ import {
   ToggleSwitch,
 } from "../components/ui";
 import { emitWorldBurst } from "../components/NarrativeWorld";
+import { LegalModal } from "../components/LegalModal";
 import { useApp } from "../state/useApp";
 import { useT } from "../i18n";
 import { bridge } from "../bridge";
@@ -378,6 +380,7 @@ export function MacrosPage() {
     macros[0] ? structuredClone(macros[0]) : emptyDraft(),
   );
   const [search, setSearch] = useState("");
+  const [legalOpen, setLegalOpen] = useState(false);
 
   // Key capture states
   const [capturingTrigger, setCapturingTrigger] = useState(false);
@@ -905,6 +908,17 @@ export function MacrosPage() {
         </UipiBanner>
       )}
 
+      <RiskBanner data-testid="macros-risk-banner">
+        <AlertTriangle size={16} />
+        <RiskText>
+          <b>{t("macros.riskTitle")}</b>
+          <p>{t("macros.riskBody")}</p>
+        </RiskText>
+        <RiskBtn type="button" onClick={() => setLegalOpen(true)}>
+          <Scale size={12} /> {t("macros.riskReadLegal")}
+        </RiskBtn>
+      </RiskBanner>
+
       {/* One-click Quick Templates */}
       <TemplatesBar>
         <TemplatesLabel>
@@ -1317,6 +1331,8 @@ export function MacrosPage() {
           </FooterOptions>
         </EditorCard>
       </Workspace>
+
+      <LegalModal open={legalOpen} initialTab="disclaimer" onClose={() => setLegalOpen(false)} />
     </StoryStage>
   );
 }
@@ -1384,6 +1400,60 @@ const UipiBanner = styled.div`
   svg {
     flex: 0 0 auto;
     color: #ff8fa3;
+  }
+`;
+
+const RiskBanner = styled.div`
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  padding: 12px 14px;
+  margin-bottom: 14px;
+  border-radius: 12px;
+  background: rgba(255, 90, 31, 0.10);
+  border: 1px solid rgba(255, 90, 31, 0.38);
+  color: ${({ theme }) => theme.textSoft};
+  flex-wrap: wrap;
+  > svg {
+    flex: 0 0 auto;
+    margin-top: 2px;
+    color: #ff8b5e;
+  }
+`;
+
+const RiskText = styled.div`
+  flex: 1;
+  min-width: 240px;
+  b {
+    display: block;
+    font-size: 12.5px;
+    color: #ffb193;
+    margin-bottom: 3px;
+  }
+  p {
+    margin: 0;
+    font-size: 11.5px;
+    line-height: 1.55;
+  }
+`;
+
+const RiskBtn = styled.button`
+  flex: 0 0 auto;
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 139, 94, 0.45);
+  background: rgba(255, 90, 31, 0.16);
+  color: #ffd3c2;
+  font-size: 11.5px;
+  font-weight: 700;
+  &:hover {
+    background: rgba(255, 90, 31, 0.28);
+    color: #ffffff;
   }
 `;
 

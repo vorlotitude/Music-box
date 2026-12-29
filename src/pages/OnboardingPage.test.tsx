@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 /**
- * First-run Onboarding wizard.
+ * First-run Onboarding wizard + mandatory clickwrap legal consent.
  *
  * A fresh install (settings.onboarded === false) must show the onboarding flow
- * instead of the full app. Finishing it persists onboarded=true and the user
- * lands on Home. Importing local audio is a no-op path in tests (mock bridge).
+ * and block both "Get started" and "Skip for now" until the user explicitly
+ * accepts the current Legal Notice & Disclaimer version. Finishing persists
+ * onboarded=true along with legalAcceptedVersion and legalAcceptedAt.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen } from "@testing-library/react";
@@ -14,7 +15,8 @@ import { ThemeProvider } from "styled-components";
 import { MemoryRouter } from "react-router-dom";
 import { theme } from "../theme";
 import { OnboardingPage } from "./OnboardingPage";
-import { useApp } from "../state/useApp";
+import { useApp, DEFAULT_SETTINGS } from "../state/useApp";
+import { CURRENT_LEGAL_VERSION } from "../legal/legalContent";
 import { bridge } from "../bridge";
 
 vi.mock("../bridge", () => ({
@@ -39,16 +41,38 @@ function renderPage() {
 
 describe("Onboarding", () => {
   beforeEach(() => {
-    useApp.setState({ settings: { ...useApp.getState().settings, language: "en", onboarded: false }, assets: [], boxes: [], rules: [] });
+    vi.mocked(bridge.settingsSave).mockClear();
+    useApp.setState({
+      settings: {
+        ...DEFAULT_SETTINGS,
+        language: "en",
+        onboarded: false,
+        legalAcceptedVersion: undefined,
+        legalAcceptedAt: undefined,
+      },
+      assets: [],
+      boxes: [],
+      rules: [],
+    });
   });
 
-  it("walks through the 5 steps and finishes into the app", async () => {
+  it("blocks entry and skip until legal terms are accepted, then walks all 5 steps", async () => {
     const user = userEvent.setup();
     renderPage();
 
-    // Step 1 Welcome
+    // Step 1 Welcome: both Get started and Skip for now must be disabled before consent
     expect(screen.getByText(/Welcome to Game Music Box/i)).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: /get started/i }));
+    const startBtn = screen.getByRole("button", { name: /get started/i });
+    const skipBtn = screen.getByRole("button", { name: /skip for now/i });
+    expect(startBtn).toBeDisabled();
+    expect(skipBtn).toBeDisabled();
+
+    // Tick mandatory legal consent checkbox
+    await user.click(screen.getByTestId("onb-legal-consent"));
+    expect(startBtn).not.toBeDisabled();
+    expect(skipBtn).not.toBeDisabled();
+
+    await user.click(startBtn);
 
     // Step 2 Choose Game
     expect(screen.getByText(/choose your game/i)).toBeInTheDocument();
@@ -63,21 +87,30 @@ describe("Onboarding", () => {
     expect(screen.getByText(/create your first music box/i)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /skip for now/i }));
 
-    // Step 5 Finish → persists onboarded
+    // Step 5 Finish → persists onboarded + legal acceptance version & timestamp
     expect(screen.getByText(/you're all set/i)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /start using/i }));
-    expect(bridge.settingsSave).toHaveBeenCalledWith(expect.objectContaining({ onboarded: true }));
+    expect(bridge.settingsSave).toHaveBeenCalledWith(
+      expect.objectContaining({
+        onboarded: true,
+        legalAcceptedVersion: CURRENT_LEGAL_VERSION,
+        legalAcceptedAt: expect.any(Number),
+      }),
+    );
     expect(useApp.getState().settings.onboarded).toBe(true);
+    expect(useApp.getState().settings.legalAcceptedVersion).toBe(CURRENT_LEGAL_VERSION);
   });
 
   it("fresh init ships with zero pre-bundled music, rules, or boxes, and Step 4 creates a box and advances", async () => {
     await useApp.getState().init();
+    useApp.setState({ settings: { ...useApp.getState().settings, language: "en" } });
     expect(useApp.getState().assets).toEqual([]);
     expect(useApp.getState().rules).toEqual([]);
     expect(useApp.getState().boxes).toEqual([]);
 
     const user = userEvent.setup();
     renderPage();
+    await user.click(screen.getByTestId("onb-legal-consent"));
     await user.click(screen.getByRole("button", { name: /get started/i }));
     await user.click(screen.getByRole("button", { name: /next/i }));
     await user.click(screen.getByRole("button", { name: /skip for now/i }));

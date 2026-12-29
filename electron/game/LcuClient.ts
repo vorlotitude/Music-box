@@ -137,9 +137,9 @@ export function createLcuPoller(lockfilePath: string): () => Promise<LcuSnapshot
   };
 }
 
-/** Authenticated GET to the LCU on loopback. Riot's ephemeral local cert is
- * self-signed, so trust is narrowly scoped to a pinned loopback peer address;
- * TLS encryption remains enabled and no remote host can be selected. */
+/** Authenticated GET to the LCU on loopback (`127.0.0.1` only). Standard Node
+ * TLS certificate validation (`rejectUnauthorized: true`) remains enabled; no
+ * remote host can be selected. */
 export function getJson<T>(creds: { port: number; password: string }, urlPath: string): Promise<T> {
   const base = Buffer.from(`riot:${creds.password}`).toString("base64");
   return new Promise<T>((resolve, reject) => {

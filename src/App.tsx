@@ -26,6 +26,8 @@ import { MacrosPage } from "./pages/MacrosPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { HelpPage } from "./pages/HelpPage";
 import { OnboardingPage } from "./pages/OnboardingPage";
+import { LegalConsentGate } from "./components/LegalModal";
+import { CURRENT_LEGAL_VERSION } from "./legal/legalContent";
 import { BottomPlayer } from "./components/BottomPlayer";
 import { NoticeHost } from "./components/NoticeHost";
 import { NarrativeWorld, chapterFromPath, emitWorldBurst } from "./components/NarrativeWorld";
@@ -53,6 +55,7 @@ export function App() {
   const gameConnected = useApp((s) => s.gameConnected);
   const gsiPort = useApp((s) => s.settings.gsiPort);
   const onboarded = useApp((s) => s.settings.onboarded);
+  const legalAcceptedVersion = useApp((s) => s.settings.legalAcceptedVersion);
   const lang = useApp((s) => s.settings.language);
   const pushNotice = useApp((s) => s.pushNotice);
 
@@ -150,6 +153,7 @@ export function App() {
   }, [measureIndicator]);
 
   if (!onboarded) return <OnboardingPage />;
+  if (legalAcceptedVersion !== CURRENT_LEGAL_VERSION) return <LegalConsentGate />;
 
   return (
     <WorldShell>

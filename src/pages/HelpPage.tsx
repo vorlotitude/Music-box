@@ -11,10 +11,12 @@ import {
   HelpCircle,
   Mic,
   RotateCcw,
+  Scale,
   Sparkles,
 } from "lucide-react";
 import { PageHeader, Title, Subtitle, ChapterTag, StoryStage, Card, Muted } from "../components/ui";
 import { LiquidButton } from "../components/liquid";
+import { LegalModal } from "../components/LegalModal";
 import { useT } from "../i18n";
 import { bridge, type Cs2InstallResult } from "../bridge";
 import { navigateTo } from "../navBus";
@@ -33,6 +35,7 @@ export function HelpPage() {
   const saveSettings = useApp((s) => s.saveSettings);
   const [cs2, setCs2] = useState<Cs2InstallResult | null>(null);
   const [busy, setBusy] = useState(false);
+  const [legalOpen, setLegalOpen] = useState(false);
 
   const writeCs2 = async () => {
     setBusy(true);
@@ -194,7 +197,12 @@ export function HelpPage() {
       <Foot>
         <BookOpen size={13} />
         <span>{t("help.foot")}</span>
+        <FootLegalBtn type="button" onClick={() => setLegalOpen(true)}>
+          <Scale size={12} /> {t("help.legalBtn")}
+        </FootLegalBtn>
       </Foot>
+
+      <LegalModal open={legalOpen} initialTab="disclaimer" onClose={() => setLegalOpen(false)} />
     </StoryStage>
   );
 }
@@ -262,6 +270,20 @@ const Faq = styled.dl`
   dd { margin: 0 0 8px; font-size: 12px; line-height: 1.55; color: ${({ theme }) => theme.textDim}; }
 `;
 const Foot = styled.div`
-  display: flex; align-items: center; gap: 8px; padding: 0 24px 18px;
+  display: flex; align-items: center; gap: 10px; padding: 0 24px 18px;
   font-size: 11.5px; color: ${({ theme }) => theme.textDim};
+  flex-wrap: wrap;
+`;
+const FootLegalBtn = styled.button`
+  margin-left: auto;
+  display: inline-flex; align-items: center; gap: 5px;
+  height: 28px; padding: 0 11px; border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.04);
+  color: ${({ theme }) => theme.textSoft};
+  font-size: 11.5px; font-weight: 700;
+  &:hover {
+    border-color: rgba(216, 255, 0, 0.45);
+    color: ${({ theme }) => theme.accent};
+  }
 `;

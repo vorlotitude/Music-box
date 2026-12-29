@@ -3,7 +3,11 @@ import { MacroManager, type GlobalShortcutLike, type MacroStoreLike } from "./Ma
 import type { MacroSenderLike } from "./keySender";
 import type { Macro } from "../../core/src/macros/Macro";
 
-function makeHarness(macros: Macro[], settings: Record<string, unknown> = {}) {
+function makeHarness(
+  macros: Macro[],
+  settings: Record<string, unknown> = { macrosEnabled: true },
+  opts?: { legalAccepted?: boolean },
+) {
   const registered = new Map<string, () => void>();
   const shortcutApi: GlobalShortcutLike = {
     register: vi.fn((acc: string, cb: () => void) => {
@@ -32,6 +36,7 @@ function makeHarness(macros: Macro[], settings: Record<string, unknown> = {}) {
     onStatus,
     onTriggered,
     rearmDelayMs: 0,
+    legalAccepted: opts?.legalAccepted,
   });
   return { manager, registered, shortcutApi, sender, onStatus, onTriggered };
 }
@@ -63,7 +68,7 @@ describe("MacroManager", () => {
   });
 
   it("suspends registrations while main window is focused and restores on blur", () => {
-    const { manager, registered } = makeHarness([sampleMacro], { macroSuspendWhenFocused: true });
+    const { manager, registered } = makeHarness([sampleMacro], { macrosEnabled: true, macroSuspendWhenFocused: true });
     manager.sync();
     expect(registered.has("P")).toBe(true);
 
@@ -134,5 +139,35 @@ describe("MacroManager", () => {
 
     manager.setRecordingSuspended(false);
     expect(registered.has("P")).toBe(true);
+  });
+
+  it("stays disabled by default when macrosEnabled is omitted (strict opt-in)", () => {
+    const { manager, registered, sender } = makeHarness([sampleMacro], {});
+    const status = manager.sync();
+    expect(status.enabled).toBe(false);
+    expect(status.active).toBe(false);
+    expect(status.pauseReason).toBe("disabled");
+    expect(registered.size).toBe(0);
+    expect(sender.warmUp).not.toHaveBeenCalled();
+  });
+
+  it("refuses hook registration and execution until legal terms are accepted", async () => {
+    const { manager, registered, sender } = makeHarness(
+      [sampleMacro],
+      { macrosEnabled: true },
+      { legalAccepted: false },
+    );
+    const status = manager.sync();
+    expect(status.active).toBe(false);
+    expect(registered.size).toBe(0);
+    expect(sender.warmUp).not.toHaveBeenCalled();
+
+    const res = await manager.testMacro({ macroId: "m1" });
+    expect(res.ok).toBe(false);
+    expect(sender.execute).not.toHaveBeenCalled();
+
+    manager.setLegalAccepted(true);
+    expect(registered.has("P")).toBe(true);
+    expect(sender.warmUp).toHaveBeenCalledTimes(1);
   });
 });

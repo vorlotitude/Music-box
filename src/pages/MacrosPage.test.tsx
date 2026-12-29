@@ -146,6 +146,7 @@ describe("MacrosPage", () => {
 
   it("shows VALORANT safe-mode banner when safe-mode is reported", () => {
     useApp.setState({
+      settings: { ...DEFAULT_SETTINGS, language: "en", macrosEnabled: true },
       macroStatus: {
         enabled: true,
         active: false,

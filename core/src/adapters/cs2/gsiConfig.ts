@@ -56,7 +56,6 @@ export function buildCs2GsiConfig(options: Cs2GsiConfigOptions = {}): string {
         "allplayers_state"   "1"
         "allplayers_weapons" "1"
         "allplayers_match_stats" "1"
-        "allplayers_position" "1"
     }
 }`;
 }

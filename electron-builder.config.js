@@ -15,7 +15,7 @@
 module.exports = {
   appId: "com.game.musicbox",
   productName: "Game Music Box",
-  copyright: "Copyright © 2026 Game Music Box",
+  copyright: "Copyright © 2026 vorlotitude (Game Music Box)",
 
   directories: {
     output: "release",
@@ -54,7 +54,15 @@ module.exports = {
   // `--dir` builds do not get electron-builder's helper binaries, but
   // electron-updater needs `resources/elevate.exe` to raise UAC when it runs the
   // per-machine installer. Ship our own copy so `--dir` + `--prepackaged` works.
-  extraResources: [{ from: "build/bin/elevate.exe", to: "elevate.exe" }],
+  // Also ship all legal notices, disclaimers, privacy notice, and third-party
+  // open-source / SIL OFL 1.1 font licenses alongside every packaged binary.
+  extraResources: [
+    { from: "build/bin/elevate.exe", to: "elevate.exe" },
+    { from: "LICENSE", to: "legal/LICENSE" },
+    { from: "DISCLAIMER.md", to: "legal/DISCLAIMER.md" },
+    { from: "PRIVACY.md", to: "legal/PRIVACY.md" },
+    { from: "THIRD_PARTY_NOTICES.md", to: "legal/THIRD_PARTY_NOTICES.md" },
+  ],
 
   win: {
     target: [{ target: "nsis", arch: ["x64"] }],
@@ -86,6 +94,7 @@ module.exports = {
     installerIcon: "build/icon.ico",
     uninstallerIcon: "build/icon.ico",
     installerHeaderIcon: "build/icon.ico",
+    license: "build/installer-license.txt",
   },
 
   artifactName: "Game-Music-Box-Setup-${version}.${ext}",

@@ -7,8 +7,8 @@ import http, { IncomingMessage, ServerResponse, Server } from "node:http";
  * GSI tick once the user places a gamestate_integration_gmb.cfg in their cfg
  * folder. We only listen on loopback and never expose external endpoints.
  *
- * This is 100% Valve's supported interface: no injection, no memory reading,
- * no anti-cheat interaction.
+ * This uses Valve's publicly documented GSI interface: no injection and no
+ * memory reading. (No third-party tool can guarantee future anti-cheat policy.)
  */
 export interface GsiServerCallbacks {
   onPayload: (body: Record<string, unknown>) => void;

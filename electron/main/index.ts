@@ -32,10 +32,11 @@ import {
   parseFloatingConfig,
   type Rect,
 } from "../game/floatingWindow";
-import { registerIpcHandlers, appendFileLog } from "../ipc";
-import { initUpdater, registerUpdaterIpc } from "./updater";
+import { registerIpcHandlers, appendFileLog, AUDIO_EXTENSIONS, VIDEO_EXTENSIONS } from "../ipc";
+import { initUpdater, registerUpdaterIpc, scheduleStartupUpdateCheck } from "./updater";
 import { MacroManager } from "../macro/MacroManager";
 import { WinKeySender } from "../macro/keySender";
+import { CURRENT_LEGAL_VERSION } from "../../core/src/legal/version";
 
 const DEV_URL = process.env.GMB_DEV_URL || "http://localhost:5173";
 
@@ -115,6 +116,12 @@ function readSettings(store: JsonStore): Record<string, unknown> {
   }
 }
 
+/** True only after the user has explicitly accepted the active legal terms version. */
+function hasAcceptedCurrentLegal(store: JsonStore | null): boolean {
+  if (!store) return false;
+  return readSettings(store).legalAcceptedVersion === CURRENT_LEGAL_VERSION;
+}
+
 /** Show + focus the main window (restoring it from the tray / minimized). */
 function showWindow(win: BrowserWindow): void {
   if (win.isMinimized()) win.restore();
@@ -192,6 +199,13 @@ function createWindow(store: JsonStore): BrowserWindow {
   );
 
   win.on("close", (e) => {
+    // Before legal terms are accepted, closing the window must actually quit
+    // the app rather than silently hiding in the system tray.
+    if (!hasAcceptedCurrentLegal(store)) {
+      (app as any).isQuitting = true;
+      app.quit();
+      return;
+    }
     // If minimize-to-tray is enabled, hide instead of quitting.
     const minimizeToTray = readSettings(store).minimizeToTray !== false;
     if (minimizeToTray && !(app as any).isQuitting) {
@@ -439,6 +453,10 @@ function createFloatingWindow(): BrowserWindow {
 }
 
 function showFloatingWindow(): void {
+  if (!hasAcceptedCurrentLegal(storeRef)) {
+    log("Soundboard blocked until current legal terms are accepted.");
+    return;
+  }
   // Safe mode: never place our always-on-top window above VALORANT.
   if (valorantDetected) {
     log("Soundboard overlay is disabled while VALORANT is running (safe mode).");
@@ -483,6 +501,18 @@ function refreshTray(): void {
   const win = mainWindow;
   const store = storeRef;
   if (!win || !store || !tray) return;
+
+  if (!hasAcceptedCurrentLegal(store)) {
+    tray.setContextMenu(
+      Menu.buildFromTemplate([
+        { label: "Open Game Music Box (Review Terms)", click: () => showWindow(win) },
+        { type: "separator" },
+        { label: "Quit", click: () => { (app as any).isQuitting = true; app.quit(); } },
+      ]),
+    );
+    return;
+  }
+
   let boxes: { id: string; name: string; enabled?: boolean }[] = [];
   try {
     boxes = (store.all("boxes") as { id: string; name: string; enabled?: boolean }[]) ?? [];
@@ -578,6 +608,7 @@ function createStartupShortcut(): void {
 
 /** Apply the "Start with Windows" login item live from persisted settings. */
 function applyLoginItem(store: JsonStore): void {
+  if (!hasAcceptedCurrentLegal(store)) return;
   try {
     const on = readSettings(store).startWithWindows === true;
     if (app.isPackaged) {
@@ -604,9 +635,12 @@ function applyLoginItem(store: JsonStore): void {
 /** Register global reaction/view hotkeys (opt-in via settings.shortcutsEnabled). */
 function applyShortcuts(store: JsonStore): void {
   globalShortcut.unregisterAll();
+  if (!hasAcceptedCurrentLegal(store)) {
+    macroManager?.setLegalAccepted(false);
+    return;
+  }
   try {
-    // Safe mode: hotkeys must not fire (or be registered at all) while
-    // VALORANT is running, so the companion can never inject input into it.
+    // Safe mode: unregister hotkeys while VALORANT is detected (5s window poll).
     if (valorantDetected) {
       macroManager?.setSafeMode(true);
       return;
@@ -653,7 +687,7 @@ function applyValorantPresence(detected: boolean): void {
 }
 
 function startValorantMonitor(): void {
-  if (valorantMonitor) return;
+  if (valorantMonitor || !hasAcceptedCurrentLegal(storeRef)) return;
   valorantMonitor = new ValorantWindowMonitor(
     (detected) => applyValorantPresence(detected),
     (err) => log(`VALORANT window monitor: ${err.message}`),
@@ -661,19 +695,52 @@ function startValorantMonitor(): void {
   valorantMonitor.start(5000);
 }
 
+function stopValorantMonitor(): void {
+  try { valorantMonitor?.stop(); } catch { /* noop */ }
+  valorantMonitor = null;
+}
+
 // Mutable service refs created once in whenReady (Phase 3 background service).
 let gsi: GsiServer | null = null;
 let monitor: ProcessMonitor | null = null;
 let lcu: LcuClient | null = null;
 let monitoringStarted = false;
+const ALLOWED_MEDIA_EXTS = new Set([
+  ...AUDIO_EXTENSIONS,
+  ...VIDEO_EXTENSIONS,
+  "jpg",
+  "jpeg",
+  "png",
+  "webp",
+  "bmp",
+  "gif",
+]);
 const authorizedMedia = new Set<string>();
 function authorizeMedia(filePath: string): string | null {
   try {
     const real = fs.realpathSync(filePath);
     if (!fs.statSync(real).isFile()) return null;
+    const ext = path.extname(real).slice(1).toLowerCase();
+    if (!ALLOWED_MEDIA_EXTS.has(ext)) return null;
     authorizedMedia.add(real.toLocaleLowerCase());
     return real;
   } catch { return null; }
+}
+function resolveAuthorizedMedia(filePath: string): string | null {
+  try {
+    const real = fs.realpathSync(filePath);
+    if (!fs.statSync(real).isFile()) return null;
+    return authorizedMedia.has(real.toLocaleLowerCase()) ? real : null;
+  } catch { return null; }
+}
+function hydrateAuthorizedMedia(store: JsonStore): void {
+  try {
+    const assets = (store.all("assets") as Array<{ filePath?: unknown; coverPath?: unknown }>) ?? [];
+    for (const a of assets) {
+      if (typeof a?.filePath === "string") authorizeMedia(a.filePath);
+      if (typeof a?.coverPath === "string") authorizeMedia(a.coverPath);
+    }
+  } catch { /* ignore unreadable persisted assets */ }
 }
 
 function startMonitoring(): void {
@@ -727,7 +794,7 @@ function stopMonitoring(): void {
 
 /** Honor the "Start monitoring games" setting live (settings save / launch). */
 function applyMonitoring(store: JsonStore): void {
-  const on = readSettings(store).startMonitoringGames !== false;
+  const on = hasAcceptedCurrentLegal(store) && readSettings(store).startMonitoringGames !== false;
   if (on) startMonitoring();
   else stopMonitoring();
 }
@@ -757,24 +824,24 @@ function hardenForDistribution(): void {
   Menu.setApplicationMenu(null);
 
   session.defaultSession.setPermissionRequestHandler((wc, permission, callback) => {
-    if (permission === "display-capture") return callback(true);
-    // Chromium keeps audio-output labels blank until the page holds a capture
-    // grant. The renderer grabs the mic for a few milliseconds to resolve the
-    // CABLE sink and stops it immediately; denying "media" here silently drops
-    // the virtual-mic route in packaged builds (blank labels -> sink NULL).
     const local = wc.getURL().startsWith("file:");
+    if (permission === "display-capture") return callback(local);
+    // Chromium keeps audio-output labels blank until the page holds a capture
+    // grant. The renderer briefly accesses audio devices to resolve the CABLE
+    // sink and stops immediately; denying "media" here drops virtual-mic routing.
     callback(permission === "media" && local);
   });
   session.defaultSession.setPermissionCheckHandler(
-    (wc, permission) =>
-      permission === "display-capture" ||
-      (permission === "media" && (wc?.getURL().startsWith("file:") ?? false)),
+    (wc, permission) => {
+      const local = wc?.getURL().startsWith("file:") ?? false;
+      return (permission === "display-capture" || permission === "media") && local;
+    },
   );
 
-  // Fonts, audio and code are all bundled. Anything trying to leave the machine
-  // is either telemetry or an injection attempt — cancel it.
+  // Fonts, audio and code are all bundled. Block all renderer HTTP(S)/WS(S)
+  // outbound traffic in packaged builds.
   session.defaultSession.webRequest.onBeforeRequest(
-    { urls: ["http://*/*", "https://*/*"] },
+    { urls: ["http://*/*", "https://*/*", "ws://*/*", "wss://*/*"] },
     (_details, callback) => callback({ cancel: true }),
   );
 
@@ -835,6 +902,8 @@ app.whenReady().then(async () => {
 
   const store = new JsonStore({ filePath: storePath(), logger: log });
   storeRef = store;
+  hydrateAuthorizedMedia(store);
+  const initialLegalAccepted = hasAcceptedCurrentLegal(store);
 
   // Phase 2: keep the process alive in the system tray (background-resident).
   app.on("window-all-closed", () => {});
@@ -866,6 +935,8 @@ app.whenReady().then(async () => {
   mainWindow = createWindow(store);
   createTray(mainWindow);
   initUpdater(mainWindow, {
+    allowStartupCheck: initialLegalAccepted,
+    isLegalAccepted: () => hasAcceptedCurrentLegal(storeRef),
     onBeforeInstallQuit: () => {
       stopFloatingTopmostTimer();
       if (floatingWindow && !floatingWindow.isDestroyed()) {
@@ -879,6 +950,7 @@ app.whenReady().then(async () => {
   const winKeySender = new WinKeySender(log);
   macroManager = new MacroManager({
     store,
+    legalAccepted: initialLegalAccepted,
     // On Windows use WH_KEYBOARD_LL via WinKeySender so in-game triggers fire
     // reliably even while holding Shift to walk or in fullscreen DirectX games.
     shortcutApi: process.platform === "win32" ? winKeySender : globalShortcut,
@@ -912,10 +984,26 @@ app.whenReady().then(async () => {
     openFloating: () => showFloatingWindow(),
     closeFloating: () => hideFloatingWindow(),
     authorizeMedia,
-    // Re-apply OS-facing behavior whenever settings change (startup, hotkeys,
-    // monitoring). NO registry/Defender/SAC/security-policy writes happen here.
+    resolveAuthorizedMedia,
+    isLegalAccepted: () => hasAcceptedCurrentLegal(storeRef),
+    quitApp: () => {
+      (app as any).isQuitting = true;
+      app.quit();
+    },
+    // Re-apply OS-facing behavior whenever settings change (login item,
+    // hotkeys, monitoring, legal acceptance). No Defender/SAC/security-policy
+    // writes happen here.
     onSettingsChanged: () => {
-      applyLoginItem(storeRef!);
+      const accepted = hasAcceptedCurrentLegal(storeRef!);
+      macroManager?.setLegalAccepted(accepted);
+      if (accepted) {
+        scheduleStartupUpdateCheck();
+        applyLoginItem(storeRef!);
+        startValorantMonitor();
+      } else {
+        hideFloatingWindow();
+        stopValorantMonitor();
+      }
       applyShortcuts(storeRef!);
       applyFloatingPolicy(floatingWindow);
       notifyFloatingRefresh();

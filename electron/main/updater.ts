@@ -49,6 +49,10 @@ export interface UpdateState {
 export interface UpdaterOptions {
   /** Called right before quitAndInstall so auxiliary windows / timers exit cleanly. */
   onBeforeInstallQuit?: () => void;
+  /** Whether the user has already accepted current legal terms (gates startup check). */
+  allowStartupCheck?: boolean;
+  /** Live check for legal acceptance before manual check/download/install IPCs. */
+  isLegalAccepted?: () => boolean;
 }
 
 let state: UpdateState = {
@@ -60,7 +64,9 @@ let mainWindow: BrowserWindow | null = null;
 let initialized = false;
 let silentCheckInFlight = false;
 let startupTimer: NodeJS.Timeout | null = null;
+let startupCheckScheduled = false;
 let onBeforeInstallQuit: (() => void) | undefined;
+let isLegalAcceptedCheck: (() => boolean) | undefined;
 
 /** Push the current state to the renderer (and keep it for late subscribers). */
 function publish(): void {
@@ -124,6 +130,7 @@ function feedUrl(): string {
 export function initUpdater(win: BrowserWindow, opts?: UpdaterOptions): void {
   mainWindow = win;
   onBeforeInstallQuit = opts?.onBeforeInstallQuit;
+  isLegalAcceptedCheck = opts?.isLegalAccepted;
   if (!app.isPackaged) {
     state = { phase: "unsupported", currentVersion: app.getVersion() };
     return;
@@ -169,11 +176,21 @@ export function initUpdater(win: BrowserWindow, opts?: UpdaterOptions): void {
   });
   autoUpdater.on("error", fail);
 
-  // One quiet check shortly after startup so users know when a new release ships
-  // without blocking launch or auto-downloading anything.
+  // Only schedule the quiet startup version check after legal terms acceptance.
+  if (opts?.allowStartupCheck) {
+    scheduleStartupUpdateCheck();
+  }
+}
+
+/** Schedule one quiet startup version check (only once per session, after legal consent). */
+export function scheduleStartupUpdateCheck(): void {
+  if (!app.isPackaged || !initialized || startupCheckScheduled) return;
+  if (isLegalAcceptedCheck && !isLegalAcceptedCheck()) return;
+  startupCheckScheduled = true;
   startupTimer = setTimeout(() => {
     startupTimer = null;
     if (state.phase !== "idle") return;
+    if (isLegalAcceptedCheck && !isLegalAcceptedCheck()) return;
     silentCheckInFlight = true;
     autoUpdater.checkForUpdates().catch(fail);
   }, 4000);
@@ -191,6 +208,7 @@ export function registerUpdaterIpc(): void {
 
   ipcMain.handle("gmb:update:check", async (event) => {
     if (!trusted(event)) return state;
+    if (isLegalAcceptedCheck && !isLegalAcceptedCheck()) return state;
     if (state.phase === "downloading" || state.phase === "downloaded") return state;
     if (!app.isPackaged) {
       set({ phase: "unsupported" });
@@ -215,6 +233,7 @@ export function registerUpdaterIpc(): void {
 
   ipcMain.handle("gmb:update:download", async (event) => {
     if (!trusted(event)) return state;
+    if (isLegalAcceptedCheck && !isLegalAcceptedCheck()) return state;
     if (state.phase !== "available") return state;
     try {
       log("download requested");
@@ -228,6 +247,7 @@ export function registerUpdaterIpc(): void {
 
   ipcMain.handle("gmb:update:install", (event) => {
     if (!trusted(event)) return false;
+    if (isLegalAcceptedCheck && !isLegalAcceptedCheck()) return false;
     if (state.phase !== "downloaded") return false;
     // Mark quitting + close auxiliary windows so minimizeToTray / floating
     // soundboard never block the NSIS installer from replacing the binary.

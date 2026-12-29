@@ -30,10 +30,10 @@ describe("buildCs2GsiConfig", () => {
       "allplayers_state",
       "allplayers_weapons",
       "allplayers_match_stats",
-      "allplayers_position",
     ]) {
       expect(cfg).toContain(`"${block}"`);
     }
+    expect(cfg).not.toContain('"allplayers_position"');
   });
 
   it("quotes the shared secret safely (no VDF break-out)", () => {

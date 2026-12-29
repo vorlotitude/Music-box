@@ -132,6 +132,7 @@ const api = {
   // App control
   minimize: () => ipcRenderer.invoke("gmb:window:minimize"),
   close: () => ipcRenderer.invoke("gmb:window:close"),
+  quitApp: () => ipcRenderer.invoke("gmb:app:quit") as Promise<void>,
 
   // Floating soundboard window
   openFloating: () => ipcRenderer.invoke("gmb:floating:open") as Promise<void>,

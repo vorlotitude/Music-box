@@ -1,6 +1,6 @@
 {
   "name": "game-music-box",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Game Event → Reaction → Music / SFX companion app for CS2 and other games",
   "main": "dist/electron/main/index.js",
   "author": "vorlotitude",

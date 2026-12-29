@@ -945,6 +945,15 @@ export class WinKeySender implements MacroSenderLike, GlobalShortcutLike {
     }
 
     this.stdoutBuf = "";
+    // Best-effort cleanup of orphaned worker scripts from prior crashed runs.
+    try {
+      const tmp = os.tmpdir();
+      for (const name of fs.readdirSync(tmp)) {
+        if (/^gmb-macro-worker-\d+\.ps1$/i.test(name)) {
+          try { fs.rmSync(path.join(tmp, name), { force: true }); } catch { /* in use */ }
+        }
+      }
+    } catch { /* ignore */ }
     const scriptPath = path.join(os.tmpdir(), `gmb-macro-worker-${process.pid}.ps1`);
     // Write with UTF-8 BOM so Windows PowerShell 5.1 reads UTF-8 cleanly.
     fs.writeFileSync(scriptPath, `\uFEFF${PS_WORKER_SCRIPT}`, "utf8");

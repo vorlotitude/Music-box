@@ -1,5 +1,5 @@
 import styled from "styled-components";
-import { Headphones, Disc3, Volume2, Route, ArrowRight } from "lucide-react";
+import { Headphones, Disc3, Volume2, Route, ArrowRight, ShieldAlert } from "lucide-react";
 import { useApp } from "../state/useApp";
 import { controllerRef } from "../state/AppProvider";
 import { PageHeader, Title, Subtitle, ChapterTag, StoryStage, Card, Grid, Pill, Muted } from "../components/ui";
@@ -158,6 +158,13 @@ export function AudioPage() {
       </Grid>
 
       <SectionTitle>{t("audio.virtualMicTitle")}</SectionTitle>
+      <SafetyBanner>
+        <ShieldAlert size={16} />
+        <div>
+          <b>{t("audio.safetyTitle")}</b>
+          <p>{t("audio.safetyBody")}</p>
+        </div>
+      </SafetyBanner>
       <VirtualMicSetup />
     </StoryStage>
   );
@@ -307,4 +314,32 @@ const SinkBadge = styled.span`
   color: ${({ theme }) => theme.accentWarm};
   text-transform: uppercase;
   letter-spacing: 0.04em;
+`;
+
+const SafetyBanner = styled.div`
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: rgba(255, 90, 31, 0.08);
+  border: 1px solid rgba(255, 90, 31, 0.32);
+  color: ${({ theme }) => theme.textSoft};
+  svg {
+    color: #ff8b5e;
+    flex-shrink: 0;
+    margin-top: 2px;
+  }
+  b {
+    display: block;
+    font-size: 12.5px;
+    color: #ffb193;
+    margin-bottom: 4px;
+  }
+  p {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.55;
+  }
 `;

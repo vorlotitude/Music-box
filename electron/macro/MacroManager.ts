@@ -25,6 +25,8 @@ export interface MacroManagerDeps {
   log?: (msg: string) => void;
   /** Cooldown in ms after playback before re-registering triggers (prevents bounce). */
   rearmDelayMs?: number;
+  /** Whether the user has accepted the current legal terms (defaults true for unit tests). */
+  legalAccepted?: boolean;
 }
 
 /**
@@ -42,6 +44,7 @@ export interface MacroManagerDeps {
 export class MacroManager {
   private registered = new Map<string, string>(); // normalized accelerator -> macroId
   private failedIds: string[] = [];
+  private legalAccepted: boolean;
   private safeMode = false;
   private mainWindowFocused = false;
   private recordingSuspended = false;
@@ -52,17 +55,20 @@ export class MacroManager {
 
   constructor(private deps: MacroManagerDeps) {
     this.rearmDelayMs = deps.rearmDelayMs ?? 35;
+    this.legalAccepted = deps.legalAccepted !== false;
   }
 
   private readSettings(): { macrosEnabled: boolean; macroSuspendWhenFocused: boolean } {
     try {
       const raw = (this.deps.store.get("settings", "main") as Record<string, unknown>) ?? {};
       return {
-        macrosEnabled: raw.macrosEnabled !== false,
+        // Strictly opt-in: Hotkey Macros (WH_KEYBOARD_LL / SendInput) stay OFF
+        // until the user explicitly turns them on.
+        macrosEnabled: raw.macrosEnabled === true,
         macroSuspendWhenFocused: raw.macroSuspendWhenFocused !== false,
       };
     } catch {
-      return { macrosEnabled: true, macroSuspendWhenFocused: true };
+      return { macrosEnabled: false, macroSuspendWhenFocused: true };
     }
   }
 
@@ -74,6 +80,12 @@ export class MacroManager {
     } catch {
       return [];
     }
+  }
+
+  setLegalAccepted(accepted: boolean): void {
+    if (this.legalAccepted === accepted) return;
+    this.legalAccepted = accepted;
+    this.sync();
   }
 
   setSafeMode(active: boolean): void {
@@ -115,12 +127,14 @@ export class MacroManager {
     const macros = this.readMacros();
     const enabledMacros = macros.filter((m) => m.enabled && m.steps?.length > 0);
 
-    // Warm up the background Win32 key sender as soon as at least one macro exists.
-    if (macrosEnabled && enabledMacros.length > 0 && !this.safeMode) {
+    // Warm up the background Win32 key sender only after legal consent and
+    // explicit opt-in with at least one enabled macro.
+    if (this.legalAccepted && macrosEnabled && enabledMacros.length > 0 && !this.safeMode) {
       this.deps.sender.warmUp?.();
     }
 
     const canListen =
+      this.legalAccepted &&
       macrosEnabled &&
       !this.safeMode &&
       !this.recordingSuspended &&
@@ -157,7 +171,8 @@ export class MacroManager {
   getStatus(): MacroRuntimeStatus {
     const { macrosEnabled, macroSuspendWhenFocused } = this.readSettings();
     let pauseReason: MacroRuntimeStatus["pauseReason"] = "none";
-    if (this.safeMode) pauseReason = "safe-mode";
+    if (!this.legalAccepted) pauseReason = "disabled";
+    else if (this.safeMode) pauseReason = "safe-mode";
     else if (!macrosEnabled) pauseReason = "disabled";
     else if (this.executing) pauseReason = "executing";
     else if (this.recordingSuspended) pauseReason = "recording";
@@ -176,7 +191,7 @@ export class MacroManager {
   }
 
   private async handleTrigger(macroId: string): Promise<void> {
-    if (this.executing || this.safeMode || this.recordingSuspended) return;
+    if (!this.legalAccepted || this.executing || this.safeMode || this.recordingSuspended) return;
     const macro = this.readMacros().find((m) => m.id === macroId);
     if (!macro || !macro.enabled || !macro.steps.length) return;
     await this.runMacro(macro, { waitForTriggerRelease: true });
@@ -189,6 +204,9 @@ export class MacroManager {
   async testMacro(
     input: { macroId?: string; draft?: Pick<Macro, "name" | "trigger" | "steps" | "stepDelayMs" | "defaultTextMode">; delayMs?: number },
   ): Promise<{ ok: boolean; error?: string }> {
+    if (!this.legalAccepted) {
+      return { ok: false, error: "Legal terms must be accepted before using macros" };
+    }
     if (this.safeMode) {
       return { ok: false, error: "VALORANT safe mode is active" };
     }

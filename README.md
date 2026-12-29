@@ -31,15 +31,19 @@ You are not playing the music — **the game is scoring your screen.**
   League GAME_END in a full app-layer test (§3).
 - **Music Boxes & Rules.** `WHEN Event + IF conditions THEN play Audio`, with
   priority, cooldown, ducking, volume, random/sequential playback.
-- **User-imported local music.** MP3 / WAV / FLAC / OGG / M4A. The app stores
-  *file references + metadata only* — it never copies or re-distributes your
-  files, and never bundles third-party copyrighted music. Duration is probed
-  from each file's own headers (WAV/FLAC exact, MP3 VBR/CBR, OGG last-page
-  granule, M4A `moov/mvhd`).
+- **User-imported local music.** MP3 / WAV / FLAC / OGG / M4A (plus optional
+  local audio extraction from user-selected videos into `%APPDATA%\game-music-box\audio\`).
+  Direct audio imports store *file references + metadata only* — the app never
+  uploads or re-distributes your files, and never bundles third-party copyrighted
+  music. Duration is probed from each file's own headers (WAV/FLAC exact, MP3
+  VBR/CBR, OGG last-page granule, M4A `moov/mvhd`).
 - **Dark, premium, audio-centric UI.** Spotify-style library IA +
   SFX/DAW density + gaming HUD vibes.
 - **Local-first & private.** Configuration, rules and game state stay on your
-  machine. No telemetry, no upload by default.
+  machine. No telemetry or analytics; packaged builds perform only one
+  lightweight read-only version check (`latest.yml` on GitHub Releases) after
+  launch and never download or install updates without your click. See
+  [`PRIVACY.md`](PRIVACY.md).
 
 ---
 
@@ -198,9 +202,10 @@ Game-Music-Box-Setup-<version>.exe
 ```
 
 A public GitHub repo's `releases/latest/download/` URL behaves exactly like such
-a folder, which is why the config points there by default. **Point it at your own
-repo (or object storage) before handing builds out** — the current value is a
-placeholder.
+a folder, which is why the config points to this repository's official Releases
+URL (`https://github.com/vorlotitude/Music-box/releases/latest/download`).
+**If you fork or redistribute a modified build, you must rename the app and
+point `publish[0].url` at your own hosting (or remove it).**
 
 > The feed URL lives inside the package, not in a local config file. That is
 > deliberate: if the URL were user-writable, anything able to edit a text file
@@ -241,8 +246,10 @@ fresh hash if you ever need to verify or repair it.
 
 Settings → **更新 (Updates)**: current version, a *Check for updates* button, and
 then exactly one of: *up to date*, *version X available* → *Download update* →
-*Restart and install*. Nothing runs on its own — no startup check, no background
-download, no silent install.
+*Restart and install*. Packaged builds perform one quiet read-only version check
+(`latest.yml`) ~4 seconds after startup so you see an in-app badge when a new
+release ships, and **never download or install anything without your explicit
+click**.
 
 Two constraints worth knowing:
 
@@ -256,32 +263,40 @@ Two constraints worth knowing:
 
 ## Enabling CS2 GSI
 
-Game State Integration is opt-in. Create/edit:
+Game State Integration is opt-in. Use the app's one-click **"Install CS2 config"** button, or manually create/edit:
 
 ```
-Steam/userdata/<your-id>/730/local/cfg/gamestate_integration_gamemusicbox.cfg
+<Steam>/steamapps/common/Counter-Strike Global Offensive/game/csgo/cfg/gamestate_integration_gmb.cfg
 ```
 
 with:
 
 ```
-"GameMusicBox"
+"Game Music Box"
 {
-  "uri"      "http://127.0.0.1:3001"
-  "timeout"  "5.0"
-  "buffer"   "0.1"
-  "throttle" "0.5"
-  "heartbeat" "10.0"
-  "data"
-  {
-    "provider"            "1"
-    "map"                 "1"
-    "round"               "1"
-    "player_id"           "1"
-    "player_state"        "1"
-    "player_weapons"      "1"
-    "player_match_stats"  "1"
-  }
+    "uri"  "http://127.0.0.1:3001"
+    "timeout" "5.0"
+    "buffer" "0.1"
+    "throttle" "0.1"
+    "heartbeat" "10.0"
+    "auth"
+    {
+        "token"              ""
+    }
+    "data"
+    {
+        "provider"           "1"
+        "map"                "1"
+        "round"              "1"
+        "player_id"          "1"
+        "player_state"       "1"
+        "player_weapons"     "1"
+        "player_match_stats" "1"
+        "allplayers_id"      "1"
+        "allplayers_state"   "1"
+        "allplayers_weapons" "1"
+        "allplayers_match_stats" "1"
+    }
 }
 ```
 
@@ -340,19 +355,23 @@ Details in [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md).
 
 ---
 
-## Legal & compatibility
+## Legal, Disclaimer & Privacy / 法律声明、免责声明与隐私
 
-- CS2 support uses only the official **Game State Integration** interface.
-- Each game adapter ships a `LEGAL / COMPATIBILITY` note; anything that could
-  touch anti-cheat or EULA is **not implemented** and recorded as a known
-  limitation instead. See [`docs/LEGAL.md`](docs/LEGAL.md).
-- **First-party content model = user-imported local music.** The app does not
-  host, crawl, download or distribute any third-party copyrighted audio.
+> **重要提示 / IMPORTANT:** 使用、安装或分发本软件前，请先仔细阅读完整法律文件：
+> - **[`DISCLAIMER.md`](DISCLAIMER.md)** — 完整法律声明、免责声明与用户使用条款（含反作弊/快捷键宏高风险警示、用户音频版权与直播责任、听力安全、未签名程序与责任限制）
+> - **[`PRIVACY.md`](PRIVACY.md)** — 隐私与本地数据声明（完整披露本地存储文件、日志及唯一只读更新检查请求）
+> - **[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)** — 第三方开源组件、字体（SIL OFL 1.1）与辅助程序许可声明
+> - **[`docs/LEGAL.md`](docs/LEGAL.md)** — 各游戏与功能的工程合规说明矩阵
+> - **[`LICENSE`](LICENSE)** — MIT 开源许可证
+
+- **Free & AS-IS**: Provided free of charge under the MIT License without warranty of any kind.
+- **No Anti-Cheat Guarantee**: CS2 uses official GSI (`127.0.0.1`), LoL uses unofficial local LCU (`127.0.0.1`), VALORANT uses optional passive window capture (with Safe Mode), and optional **Hotkey Macros** (**OFF by default**, opt-in) use Windows `WH_KEYBOARD_LL` + `SendInput`. **No game or anti-cheat approval is guaranteed — keep Hotkey Macros disabled in competitive/ranked matches and on third-party anti-cheat platforms (FACEIT / 5E / Perfect World / VAC / Vanguard / ACE). All account risks are borne solely by the user.**
+- **Zero Bundled Copyrighted Media**: The app does not bundle, host, crawl, download, or distribute third-party copyrighted music or videos. Users bear sole legal responsibility for rights to all media they import, extract, play, route via virtual mic, or stream.
+- **No Affiliation**: Independent open-source project; not affiliated with, endorsed by, or authorized by Valve, Riot Games, Tencent, Perfect World, 5E, FACEIT, Microsoft, or VB-Audio. All trademarks belong to their respective owners.
+- **Official Downloads Only**: Download installers exclusively from [GitHub Releases](https://github.com/vorlotitude/Music-box/releases) and verify SHA-512 checksums against `latest.yml`.
 
 ---
 
 ## License
 
-MIT — see `LICENSE`. Game Music Box itself is an entertainment/accessibility
-utility; it is not affiliated with Valve, Riot Games, etc. All trademarks
-belong to their respective owners.
+MIT — see [`LICENSE`](LICENSE) and [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).

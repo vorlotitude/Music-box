@@ -47,6 +47,10 @@ export interface DefaultSettings {
   floatingOpacity: number;
   /** First-run onboarding was completed. */
   onboarded: boolean;
+  /** Version of the legal notice & disclaimer explicitly accepted by the user. */
+  legalAcceptedVersion?: string;
+  /** Epoch ms timestamp when the user accepted the current legal terms. */
+  legalAcceptedAt?: number;
 }
 
 export const DEFAULT_SETTINGS: DefaultSettings = {
@@ -68,7 +72,7 @@ export const DEFAULT_SETTINGS: DefaultSettings = {
   language: "en",
   startMonitoringGames: true,
   shortcutsEnabled: true,
-  macrosEnabled: true,
+  macrosEnabled: false,
   macroSuspendWhenFocused: true,
   floatingAlwaysOnTop: true,
   floatingNoFocus: true,

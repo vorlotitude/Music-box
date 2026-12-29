@@ -92,6 +92,7 @@ export interface GmBridge {
   importJson: () => Promise<{ name: string; content: string } | null>;
   minimize: () => Promise<void>;
   close: () => Promise<void>;
+  quitApp?: () => Promise<void>;
   /** Show / hide the always-on-top manual soundboard window. */
   openFloating: () => Promise<void>;
   closeFloating: () => Promise<void>;
@@ -210,6 +211,7 @@ function createMock(): GmBridge {
     importJson: async () => null,
     minimize: async () => void 0,
     close: async () => void 0,
+    quitApp: async () => void 0,
     openFloating: async () => void 0,
     closeFloating: async () => void 0,
     manualPlay: async () => false,
@@ -236,9 +238,9 @@ function createMock(): GmBridge {
     installUpdate: async () => false,
     onUpdateState: () => () => void 0,
     macroStatus: async () => ({
-      enabled: true,
-      active: true,
-      pauseReason: "none",
+      enabled: false,
+      active: false,
+      pauseReason: "disabled",
       registeredTriggers: [],
       failedMacroIds: [],
     }),

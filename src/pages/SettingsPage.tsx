@@ -1,11 +1,14 @@
 import styled from "styled-components";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { Scale, Lock, BookOpen, ShieldCheck } from "lucide-react";
 import { useApp } from "../state/useApp";
 import { controllerRef } from "../state/AppProvider";
 import { PageHeader, Title, Subtitle, ChapterTag, StoryStage, Card, Muted, ToggleSwitch } from "../components/ui";
 import { useT, LANGUAGES } from "../i18n";
 import { LiquidButton } from "../components/liquid";
 import { UpdateCard } from "../components/UpdateCard";
+import { LegalModal } from "../components/LegalModal";
+import type { LegalTabId } from "../legal/legalContent";
 import { bridge, isLockedBuild } from "../bridge";
 
 export function SettingsPage() {
@@ -13,6 +16,7 @@ export function SettingsPage() {
   const saveSettings = useApp((s) => s.saveSettings);
   const pushNotice = useApp((s) => s.pushNotice);
   const updateRef = useRef<HTMLDivElement>(null);
+  const [legalTab, setLegalTab] = useState<LegalTabId | null>(null);
   const t = useT();
 
   useEffect(() => {
@@ -211,7 +215,42 @@ export function SettingsPage() {
             <li>{t("settings.p5")}</li>
           </Ul>
         </Card>
+
+        <Card data-testid="settings-legal-card">
+          <H>{t("settings.legalTitle")}</H>
+          <LegalMetaRow>
+            <ShieldCheck size={14} />
+            <span>
+              {settings.legalAcceptedVersion
+                ? t("settings.legalAccepted", {
+                    version: settings.legalAcceptedVersion,
+                    date: settings.legalAcceptedAt
+                      ? new Date(settings.legalAcceptedAt).toLocaleDateString()
+                      : "—",
+                  })
+                : t("settings.legalNotAccepted")}
+            </span>
+          </LegalMetaRow>
+          <LegalBtnRow>
+            <MiniBtn onClick={() => setLegalTab("disclaimer")}>
+              <Scale size={12} /> {t("settings.legalBtnDisclaimer")}
+            </MiniBtn>
+            <MiniBtn onClick={() => setLegalTab("privacy")}>
+              <Lock size={12} /> {t("settings.legalBtnPrivacy")}
+            </MiniBtn>
+            <MiniBtn onClick={() => setLegalTab("licenses")}>
+              <BookOpen size={12} /> {t("settings.legalBtnLicenses")}
+            </MiniBtn>
+          </LegalBtnRow>
+          <LegalFoot>{t("settings.legalFootnote")}</LegalFoot>
+        </Card>
       </FullSection>
+
+      <LegalModal
+        open={legalTab !== null}
+        initialTab={legalTab ?? "disclaimer"}
+        onClose={() => setLegalTab(null)}
+      />
     </StoryStage>
   );
 }
@@ -437,4 +476,27 @@ const Ul = styled.ul`
     content: "•  ";
     color: ${({ theme }) => theme.accent};
   }
+`;
+
+const LegalMetaRow = styled.div`
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: ${({ theme }) => theme.textSoft};
+  margin-bottom: 12px;
+  svg { color: ${({ theme }) => theme.accent}; flex-shrink: 0; }
+`;
+
+const LegalBtnRow = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+`;
+
+const LegalFoot = styled.p`
+  margin: 12px 0 0;
+  font-size: 11.5px;
+  line-height: 1.55;
+  color: ${({ theme }) => theme.textDim};
 `;

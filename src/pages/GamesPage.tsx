@@ -22,6 +22,7 @@ const GAMES = [
 
 export function GamesPage() {
   const t = useT();
+  const lang = useApp((s) => s.settings.language);
   const gameConnected = useApp((s) => s.gameConnected);
   const gsiPort = useApp((s) => s.settings.gsiPort);
   const gsiSecret = useApp((s) => s.settings.gsiSharedSecret);
@@ -123,7 +124,7 @@ export function GamesPage() {
         : isValorant
           ? valorant.detected || capture.state === "running"
           : false;
-    const legal = legalNotesFor(g.id);
+    const legal = legalNotesFor(g.id, lang === "zh" ? "zh" : "en");
     const open = openLegal === g.id;
 
     return (
@@ -225,7 +226,11 @@ export function GamesPage() {
                   {legal.injectionFree
                     ? isValorant
                       ? t("games.lYesScreen")
-                      : t("games.lYesGsi")
+                      : isLol
+                        ? t("games.lYesLcu")
+                        : isCs2
+                          ? t("games.lYesGsi")
+                          : t("games.lNotImplemented")
                     : t("games.lNo")}
                 </dd>
               </LegalRow>
@@ -245,6 +250,7 @@ export function GamesPage() {
                 <b>{t("games.lKnown")}</b>
                 <span>{legal.knownLimitations}</span>
               </LegalNoteBlock>
+              <LegalDisclaimerNote>{t("games.legalNoGuarantee")}</LegalDisclaimerNote>
             </LegalBody>
           )}
         </LegalWrap>
@@ -402,4 +408,15 @@ const LegalNoteBlock = styled.div`
     letter-spacing: 0.04em;
   }
   span { color: ${({ theme }) => theme.textSoft}; }
+`;
+
+const LegalDisclaimerNote = styled.div`
+  margin-top: 2px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(255, 90, 31, 0.08);
+  border: 1px solid rgba(255, 90, 31, 0.28);
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: #ffb193;
 `;

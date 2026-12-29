@@ -22,6 +22,12 @@ export interface IpcDeps {
   openFloating?: () => void;
   closeFloating?: () => void;
   authorizeMedia: (filePath: string) => string | null;
+  /** Verify a path was previously authorized by a user dialog / persisted asset. */
+  resolveAuthorizedMedia?: (filePath: string) => string | null;
+  /** Gate background/high-risk IPC actions until the user accepts current legal terms. */
+  isLegalAccepted?: () => boolean;
+  /** Exit the application immediately (used by "Decline & Exit" on the legal gate). */
+  quitApp?: () => void;
   /** Called after any settings change so main can re-apply OS-facing behavior. */
   onSettingsChanged?: () => void;
   /** Called whenever the audio assets collection mutates so auxiliary windows refresh. */
@@ -69,6 +75,19 @@ export function registerIpcHandlers(deps: IpcDeps): void {
       if (!trusted(event)) throw new Error("Untrusted IPC sender");
       return listener(event, ...args);
     });
+  const legalOk = () => (deps.isLegalAccepted ? deps.isLegalAccepted() : true);
+  const authorizedDirs = new Set<string>();
+  const isInsideAuthorizedDir = (dir: string): boolean => {
+    try {
+      const target = fs.realpathSync(dir).toLocaleLowerCase();
+      for (const allowed of authorizedDirs) {
+        if (target === allowed || target.startsWith(allowed + path.sep)) return true;
+      }
+      return false;
+    } catch {
+      return false;
+    }
+  };
 
   // Reflect the renderer's live reaction-paused state into the tray menu.
   handle("gmb:reaction:set", (_e, paused: boolean) => {
@@ -88,11 +107,21 @@ export function registerIpcHandlers(deps: IpcDeps): void {
     return true;
   });
 
-  handle("gmb:version", () => process.env.npm_package_version ?? "0.1.0");
+  handle("gmb:version", () => {
+    try {
+      return app.getVersion() || process.env.npm_package_version || "0.2.0";
+    } catch {
+      return process.env.npm_package_version ?? "0.2.0";
+    }
+  });
 
   // ---- Passive VALORANT capture ----
-  handle("gmb:capture:list-windows", () => deps.listCaptureWindows?.() ?? []);
+  handle("gmb:capture:list-windows", () => {
+    if (!legalOk()) return [];
+    return deps.listCaptureWindows?.() ?? [];
+  });
   handle("gmb:capture:select", (_e, id: unknown) => {
+    if (!legalOk()) throw new Error("Legal terms must be accepted first");
     if (typeof id !== "string" || id.length > 512) throw new Error("Invalid capture source id");
     deps.selectCaptureSource?.(id);
   });
@@ -156,6 +185,7 @@ export function registerIpcHandlers(deps: IpcDeps): void {
         delayMs?: number;
       },
     ) => {
+      if (!legalOk()) return { ok: false, error: "Legal terms must be accepted first" };
       if (!deps.testMacro) return { ok: false, error: "Macro engine unavailable" };
       return deps.testMacro(input ?? {});
     },
@@ -195,7 +225,10 @@ export function registerIpcHandlers(deps: IpcDeps): void {
       title: "Import audio folder",
       properties: ["openDirectory"],
     });
-    if (res.canceled) return null;
+    if (res.canceled || !res.filePaths[0]) return null;
+    try {
+      authorizedDirs.add(fs.realpathSync(res.filePaths[0]).toLocaleLowerCase());
+    } catch { /* ignore */ }
     return res.filePaths[0];
   });
 
@@ -221,11 +254,16 @@ export function registerIpcHandlers(deps: IpcDeps): void {
   // asset does not depend on the source video file. fileName is sanitized to a
   // bare basename to prevent path traversal.
   handle("gmb:audio:save-extracted", async (_e, fileName: string, bytes: ArrayBuffer | Uint8Array) => {
-    const safe = path.basename(fileName).replace(/[^a-zA-Z0-9._-]/g, "_");
+    const buf = Buffer.from(bytes as ArrayBuffer);
+    if (buf.byteLength === 0 || buf.byteLength > 100 * 1024 * 1024) {
+      throw new Error("Extracted audio exceeds allowed size limit (100 MB)");
+    }
+    const safeBase = path.basename(fileName).replace(/[^a-zA-Z0-9._-]/g, "_");
+    const safe = safeBase.toLowerCase().endsWith(".wav") ? safeBase : `${safeBase}.wav`;
     const dir = path.join(path.dirname(store.getPath()), "audio");
     fs.mkdirSync(dir, { recursive: true });
     const out = path.join(dir, safe);
-    fs.writeFileSync(out, Buffer.from(bytes as ArrayBuffer));
+    fs.writeFileSync(out, buf);
     return deps.authorizeMedia(out) ?? out;
   });
 
@@ -242,6 +280,7 @@ export function registerIpcHandlers(deps: IpcDeps): void {
   });
 
   handle("gmb:dir:scan-audio", async (_e, dir: string) => {
+    if (typeof dir !== "string" || !isInsideAuthorizedDir(dir)) return [];
     return scanAudioDir(dir, 0).flatMap((f) => {
       const p = deps.authorizeMedia(f.path);
       return p ? [{ ...f, path: p }] : [];
@@ -254,6 +293,9 @@ export function registerIpcHandlers(deps: IpcDeps): void {
    * renderer never supplies a path, so this cannot be used to write elsewhere.
    */
   handle("gmb:cs2:install-config", () => {
+    if (!legalOk()) {
+      return { ok: false, reason: "denied", message: "Legal terms must be accepted first", searched: [] };
+    }
     const settings = (store.get("settings", "main") ?? {}) as {
       gsiPort?: number;
       gsiSharedSecret?: string;
@@ -267,6 +309,9 @@ export function registerIpcHandlers(deps: IpcDeps): void {
 
   /** Manual fallback: let the user pick their CS2 / Steam / cfg directory. */
   handle("gmb:cs2:install-config-pick", async () => {
+    if (!legalOk()) {
+      return { ok: false, reason: "denied", message: "Legal terms must be accepted first", searched: [] };
+    }
     const win = getWindow();
     const res = await dialog.showOpenDialog(win!, {
       title: "Select CS2 or Steam folder",
@@ -286,9 +331,12 @@ export function registerIpcHandlers(deps: IpcDeps): void {
 
   handle("gmb:audio:meta", async (_e, p: string) => {
     try {
-      if (!deps.authorizeMedia(p)) return { duration: undefined, bytes: 0 };
-      const stat = fs.statSync(p);
-      const duration = probeDuration(p);
+      const resolved = deps.resolveAuthorizedMedia
+        ? deps.resolveAuthorizedMedia(p)
+        : deps.authorizeMedia(p);
+      if (!resolved) return { duration: undefined, bytes: 0 };
+      const stat = fs.statSync(resolved);
+      const duration = probeDuration(resolved);
       return { duration, bytes: stat.size };
     } catch {
       return { duration: undefined, bytes: 0 };
@@ -296,7 +344,9 @@ export function registerIpcHandlers(deps: IpcDeps): void {
   });
 
   handle("gmb:media:url", (_e, p: string) => {
-    const authorizedPath = deps.authorizeMedia(p);
+    const authorizedPath = deps.resolveAuthorizedMedia
+      ? deps.resolveAuthorizedMedia(p)
+      : deps.authorizeMedia(p);
     if (!authorizedPath) throw new Error("Media file is not authorized");
     // Custom scheme served by the privileged protocol handler, same process.
     return `appmedia://local/${encodeURIComponent(authorizedPath)}`;
@@ -323,19 +373,26 @@ export function registerIpcHandlers(deps: IpcDeps): void {
       filters: [{ name: "Game Music Box", extensions: ["json"] }],
     });
     if (res.canceled || !res.filePaths[0]) return null;
+    const stat = fs.statSync(res.filePaths[0]);
+    if (stat.size > 5 * 1024 * 1024) return null;
     return { name: path.basename(res.filePaths[0]), content: fs.readFileSync(res.filePaths[0], "utf-8") };
   });
 
   // ---- Window controls ----
   handle("gmb:window:minimize", () => getWindow()?.minimize());
   handle("gmb:window:close", () => getWindow()?.close());
+  handle("gmb:app:quit", () => deps.quitApp?.());
 
   // ---- Floating soundboard window ----
-  handle("gmb:floating:open", () => deps.openFloating?.());
+  handle("gmb:floating:open", () => {
+    if (!legalOk()) return;
+    deps.openFloating?.();
+  });
   handle("gmb:floating:close", () => deps.closeFloating?.());
   // Manual soundboard plays are relayed to the main window, where the single
   // audio engine owns volume, routing and playback history.
   handle("gmb:soundboard:play", (_e, assetId: unknown) => {
+    if (!legalOk()) return false;
     if (typeof assetId !== "string" || !assetId) return false;
     getWindow()?.webContents.send("gmb:manual-play", assetId);
     return true;
@@ -353,11 +410,16 @@ export function formatLogLine(entry: { ts?: number; kind?: string; message?: str
   return `${time}  ${kind.padEnd(8)}  ${entry.message ?? ""}`;
 }
 
-/** Append a line to today's dated log file under the given logs directory. */
+const MAX_DAILY_LOG_BYTES = 5 * 1024 * 1024;
+
+/** Append a line to today's dated log file under the given logs directory (capped at 5 MB/day). */
 export function appendLogLine(logsDir: string, entry: { ts?: number; kind?: string; message?: string }): void {
   fs.mkdirSync(logsDir, { recursive: true });
   const day = new Date().toISOString().slice(0, 10);
   const file = path.join(logsDir, `gmb-${day}.log`);
+  try {
+    if (fs.existsSync(file) && fs.statSync(file).size >= MAX_DAILY_LOG_BYTES) return;
+  } catch { /* ignore stat errors */ }
   fs.appendFileSync(file, formatLogLine(entry) + "\n", "utf-8");
 }
 

@@ -8,9 +8,10 @@ import { LiquidButton } from "./liquid";
 /**
  * "Check for updates" panel.
  *
- * Everything is user-initiated: the app never phones home on startup, and it
- * never installs without a click. The dev build reports "unsupported" and shows
- * a one-line explanation instead of a dead button.
+ * Packaged builds run one lightweight read-only version check (`latest.yml`)
+ * after legal acceptance so users see a badge when a new release ships;
+ * downloads and installs never happen without an explicit user click.
+ * The dev build reports "unsupported" and shows a one-line explanation.
  */
 export function UpdateCard() {
   const t = useT();

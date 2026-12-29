@@ -1,13 +1,15 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import styled from "styled-components";
-import { Music2, Gamepad2, FolderOpen, Package, Check, Sparkles, Film, Globe } from "lucide-react";
+import { Music2, Gamepad2, FolderOpen, Package, Check, Sparkles, Film, Globe, Scale, LogOut } from "lucide-react";
 import { useApp } from "../state/useApp";
 import { controllerRef } from "../state/AppProvider";
 import { useT, LANGUAGES } from "../i18n";
 import { bridge, type Cs2InstallResult } from "../bridge";
 import { LiquidButton } from "../components/liquid";
 import { NarrativeWorld } from "../components/NarrativeWorld";
+import { LegalModal } from "../components/LegalModal";
+import { CURRENT_LEGAL_VERSION, type LegalTabId } from "../legal/legalContent";
 import { v4 as uuid } from "uuid";
 import type { MusicBox } from "@core/rules/Rule";
 
@@ -20,6 +22,7 @@ export function OnboardingPage() {
   const assets = useApp((s) => s.assets);
   const boxes = useApp((s) => s.boxes);
   const lang = useApp((s) => s.settings.language);
+  const legalAcceptedVersion = useApp((s) => s.settings.legalAcceptedVersion);
   const saveBox = useApp((s) => s.saveBox);
   const importFiles = useApp((s) => s.importFiles);
   const importFromVideo = useApp((s) => s.importFromVideo);
@@ -30,6 +33,10 @@ export function OnboardingPage() {
   const [cs2, setCs2] = useState<Cs2InstallResult | null>(null);
   const [cs2Busy, setCs2Busy] = useState(false);
   const [createdBoxName, setCreatedBoxName] = useState<string | null>(null);
+  const [legalAgreed, setLegalAgreed] = useState(
+    () => legalAcceptedVersion === CURRENT_LEGAL_VERSION,
+  );
+  const [legalTab, setLegalTab] = useState<LegalTabId | null>(null);
 
   const writeCs2 = async () => {
     setCs2Busy(true);
@@ -98,8 +105,22 @@ export function OnboardingPage() {
     }
   };
 
+  const acceptAndStart = async () => {
+    if (!legalAgreed) return;
+    await saveSettings({
+      legalAcceptedVersion: CURRENT_LEGAL_VERSION,
+      legalAcceptedAt: Date.now(),
+    });
+    setStep(2);
+  };
+
   const finish = async (dest = "/") => {
-    await saveSettings({ onboarded: true });
+    if (!legalAgreed) return;
+    await saveSettings({
+      onboarded: true,
+      legalAcceptedVersion: CURRENT_LEGAL_VERSION,
+      legalAcceptedAt: Date.now(),
+    });
     navigate(dest);
   };
 
@@ -127,7 +148,12 @@ export function OnboardingPage() {
               <span>{LANGUAGES.find((l) => l.code === lang)?.label ?? lang}</span>
             </LangPill>
             {step <= 2 && (
-              <SkipLink type="button" onClick={() => void finish("/")}>
+              <SkipLink
+                type="button"
+                disabled={!legalAgreed}
+                title={!legalAgreed ? t("legal.onbHint") : undefined}
+                onClick={() => void finish("/")}
+              >
                 {t("onb.skip")}
               </SkipLink>
             )}
@@ -140,7 +166,57 @@ export function OnboardingPage() {
               <Logo><Music2 size={28} /></Logo>
               <H1>{t("onb.title")}</H1>
               <P>{t("onb.sub")}</P>
-              <Btns><Primary onClick={() => setStep(2)}>{t("onb.getStarted")}</Primary></Btns>
+              <LegalBox>
+                <ul>
+                  <li>
+                    <strong>{t("legal.summaryAsIsLead")}</strong> {t("legal.summaryAsIs")}
+                  </li>
+                  <li>
+                    <strong>{t("legal.summaryAntiCheatLead")}</strong> {t("legal.summaryAntiCheat")}
+                  </li>
+                  <li>
+                    <strong>{t("legal.summaryCopyrightLead")}</strong> {t("legal.summaryCopyright")}
+                  </li>
+                  <li>
+                    <strong>{t("legal.summarySafetyLead")}</strong> {t("legal.summarySafety")}
+                  </li>
+                </ul>
+                <LegalLinkRow>
+                  <LegalDocBtn type="button" onClick={() => setLegalTab("disclaimer")}>
+                    <Scale size={12} /> {t("legal.readFullDisclaimer")}
+                  </LegalDocBtn>
+                  <LegalDocBtn type="button" onClick={() => setLegalTab("privacy")}>
+                    {t("legal.tabPrivacy")}
+                  </LegalDocBtn>
+                  <LegalDocBtn type="button" onClick={() => setLegalTab("licenses")}>
+                    {t("legal.tabLicenses")}
+                  </LegalDocBtn>
+                </LegalLinkRow>
+                <ConsentLabel>
+                  <input
+                    type="checkbox"
+                    checked={legalAgreed}
+                    onChange={(e) => setLegalAgreed(e.target.checked)}
+                    data-testid="onb-legal-consent"
+                  />
+                  <span>{t("legal.consentCheckbox")}</span>
+                </ConsentLabel>
+              </LegalBox>
+              <Btns>
+                <Ghost
+                  type="button"
+                  onClick={() => void bridge.quitApp?.()}
+                  data-testid="onb-legal-decline"
+                >
+                  <LogOut size={14} /> {t("legal.declineAndExit")}
+                </Ghost>
+                <Primary
+                  disabled={!legalAgreed}
+                  onClick={() => void acceptAndStart()}
+                >
+                  {t("onb.getStarted")}
+                </Primary>
+              </Btns>
             </>
           )}
 
@@ -245,6 +321,11 @@ export function OnboardingPage() {
           )}
         </Pane>
       </WizardCard>
+      <LegalModal
+        open={legalTab !== null}
+        initialTab={legalTab ?? "disclaimer"}
+        onClose={() => setLegalTab(null)}
+      />
     </Wrap>
   );
 }
@@ -329,7 +410,82 @@ const SkipLink = styled.button`
   font-weight: 700;
   padding: 2px 6px;
   border-radius: 6px;
-  &:hover { color: #101114; text-decoration: underline; }
+  &:hover:not(:disabled) { color: #101114; text-decoration: underline; }
+  &:disabled { opacity: 0.4; cursor: not-allowed; }
+`;
+
+const LegalBox = styled.div`
+  width: 100%;
+  margin-top: 6px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: #ffffff;
+  border: 2px solid #000000;
+  box-shadow: 4px 4px 0 #000000;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  ul {
+    margin: 0;
+    padding-left: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    font-size: 11.5px;
+    line-height: 1.5;
+    color: #2b2924;
+    font-weight: 500;
+    strong {
+      color: #b42318;
+      font-weight: 900;
+    }
+  }
+`;
+
+const LegalLinkRow = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+`;
+
+const LegalDocBtn = styled.button`
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 7px;
+  border: 1.5px solid #000000;
+  background: #f4f1e8;
+  color: #101114;
+  font-size: 11px;
+  font-weight: 800;
+  &:hover {
+    background: #d8ff00;
+  }
+`;
+
+const ConsentLabel = styled.label`
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 9px 10px;
+  border-radius: 10px;
+  background: #fff6d6;
+  border: 1.5px solid #000000;
+  font-size: 11.5px;
+  line-height: 1.5;
+  font-weight: 750;
+  color: #101114;
+  cursor: pointer;
+  input {
+    margin-top: 2px;
+    width: 15px;
+    height: 15px;
+    flex-shrink: 0;
+    accent-color: #101114;
+  }
 `;
 
 const Pane = styled.div`
